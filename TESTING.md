@@ -201,6 +201,14 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 | [ ] | Study now includes the ignored cards, including a new card ignored in the morning and opened in the evening | |
 | [ ] | After the day's last notification, with ignored cards left: Home says "Today: N cards left" · "From earlier notifications" | |
 
+## Phase 3.16: Indentation shows as typed
+
+| ✓ | Test | Notes |
+|---|---|---|
+| [ ] | Web: paste indented code with **no** ``` fence into a card, Add: the saved card shows every line indented as typed (2, 4, 6 spaces differ) | |
+| [ ] | Web: ordinary text with leading spaces or a tab keeps its indentation after Save; a bullet list with a nested bullet still nests | |
+| [ ] | iPhone, after a sync: the same card shows the same indentation in a study session and in the notification's long-press (answer) | |
+
 ## App icon
 
 | ✓ | Test | Notes |

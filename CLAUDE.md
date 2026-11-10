@@ -63,7 +63,7 @@ web/                         Mac web app (see web/README.md)
   - The web scales images to 2000 px WebP; the phone uses 2000 px JPEG.
   - Images no card uses are removed after 7 days on both sides.
   - Notifications get JPEG copies as attachments, since the extension can't read the app's container (no App Groups on the free account).
-- **Rich content:** Markdown, fenced code (with colors when a language is named), `$inline$` / `$$display$$` LaTeX, and images. Cloze `{{blank}}`, `{{c1::group}}` and `{{answer::hint}}` expand into one card per blank when created, on both clients.
+- **Rich content:** Markdown (leading spaces show exactly as typed: the web turns them into non-breaking spaces in `keepIndentation`; the phone's text rendering already keeps them), fenced code (with colors when a language is named), `$inline$` / `$$display$$` LaTeX, and images. Cloze `{{blank}}`, `{{c1::group}}` and `{{answer::hint}}` expand into one card per blank when created, on both clients.
 
 ## Rules that are easy to break
 

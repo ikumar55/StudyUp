@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import type { Progress } from '../../shared/protocol.ts'
-import { cardStatus, displayMath, dueText, keepLineBreaks, plainText, shortDuration, timeAgo } from './format.ts'
+import { cardStatus, displayMath, dueText, keepIndentation, keepLineBreaks, plainText, shortDuration, timeAgo } from './format.ts'
 
 const day = 86_400_000
 const progress = (state: number, due: number): Progress => ({
@@ -67,4 +67,17 @@ test('dueText says when a card comes back in plain words', () => {
     [later(0.2), later(1), later(4), later(16), later(75), later(365), later(550)].map((due) => dueText(due, noon)),
     ['later today', 'tomorrow', 'in 4 days', 'in 2 weeks', 'in 2 months', 'in 1 year', 'in 1.5 years'],
   )
+})
+
+test('keepIndentation keeps every line indented as typed', () => {
+  const nb = '\u00a0'
+  assert.equal(keepIndentation('def f():\n  x = 1\n    y = 2'), `def f():\n${nb.repeat(2)}x = 1\n${nb.repeat(4)}y = 2`)
+  assert.equal(keepIndentation('a\n\tb'), `a\n${nb.repeat(4)}b`)
+})
+
+test('keepIndentation leaves lists, code blocks and math alone', () => {
+  assert.equal(keepIndentation('- a\n  - b\n  more\n\n  after'), `- a\n  - b\n  more\n\n${'\u00a0'.repeat(2)}after`)
+  assert.equal(keepIndentation('```\n  x\n```'), '```\n  x\n```')
+  assert.equal(keepIndentation('$$\n  x\n$$'), '$$\n  x\n$$')
+  assert.equal(keepIndentation('a\n   \nb'), 'a\n   \nb')
 })

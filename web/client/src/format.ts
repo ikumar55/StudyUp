@@ -138,7 +138,7 @@ export function plainText(markdown: string): string {
  */
 /** Card text prepared for the Markdown renderer. */
 export function prepareMarkdown(text: string): string {
-  return keepLineBreaks(displayMath(text))
+  return keepLineBreaks(keepIndentation(displayMath(text)))
 }
 
 /** A line holding only `$$…$$` is a centered formula, as on the iPhone. (Markdown math only treats
@@ -151,5 +151,41 @@ export function keepLineBreaks(text: string): string {
   return text
     .split(/(^(?:```|~~~)[^\n]*\n[\s\S]*?(?:^(?:```|~~~)\s*$|(?![\s\S]))|\$\$[\s\S]*?\$\$)/m)
     .map((part, i) => (i % 2 === 1 ? part : part.replace(/([^\n])\n(?=[^\n])/g, '$1  \n')))
+    .join('')
+}
+
+const NBSP = '\u00a0'
+const FENCED_OR_MATH = /(^(?:```|~~~)[^\n]*\n[\s\S]*?(?:^(?:```|~~~)\s*$|(?![\s\S]))|\$\$[\s\S]*?\$\$)/m
+const LIST_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]/
+
+/**
+ * Markdown drops or reinterprets leading spaces (two collapse, four make a code block), so text shows
+ * differently from what was typed. Leading spaces and tabs are turned into non-breaking spaces so
+ * every line keeps its indentation, as on the iPhone. Code blocks and math already keep theirs, and
+ * bullet and numbered lists (with the lines continuing them) keep Markdown's own nesting.
+ */
+export function keepIndentation(text: string): string {
+  return text
+    .split(FENCED_OR_MATH)
+    .map((part, i) => {
+      if (i % 2 === 1) return part
+      let inList = false
+      return part
+        .split('\n')
+        .map((line) => {
+          if (!line.trim()) {
+            inList = false
+            return line
+          }
+          if (LIST_ITEM.test(line)) {
+            inList = true
+            return line
+          }
+          if (inList && /^[ \t]/.test(line)) return line
+          inList = false
+          return line.replace(/^[ \t]+/, (lead) => NBSP.repeat(lead.replace(/\t/g, '    ').length))
+        })
+        .join('\n')
+    })
     .join('')
 }

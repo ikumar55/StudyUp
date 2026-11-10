@@ -182,6 +182,11 @@ A card from a notification you didn't answer is still due, and the next plan alr
 - [x] **"Today: N cards left"** and the folder badges count them; with no notifications left today it says "From earlier notifications"
 - [x] **Today screen:** a sent notification is checked off only once its cards are answered; until then it shows a blue dot, and tapping it lists its cards with Study These Now for the ones left
 
+### Phase 3.16: Indentation shows as typed (2026-11-10)
+Found in the web editor: code pasted without a ``` fence lost its indents on Save (Markdown collapses two spaces and turns four into a half-code-block).
+- [x] **Web: leading spaces and tabs in card text are kept exactly as typed**, for code and ordinary text alike (`keepIndentation` in `format.ts`: they become non-breaking spaces before Markdown sees them). Fenced code and math already kept theirs; bullet and numbered lists (and lines continuing them) keep Markdown's nesting
+- The iPhone already did this (it renders text as inline Markdown preserving whitespace), so nothing changed there. Considered and dropped: auto-wrapping pasted code in a fence (it changes what you typed)
+
 ### Phase 4: Nice to have
 - [x] App icon (2026-10-26): two stacked cards with a rising line, matching the web editor's favicon; light, dark and tinted versions. Drawn by `scripts/make-app-icon.swift`
 - [ ] Home-screen widget showing the next due card
