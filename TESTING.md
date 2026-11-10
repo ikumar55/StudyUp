@@ -209,6 +209,13 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 | [ ] | Web: ordinary text with leading spaces or a tab keeps its indentation after Save; a bullet list with a nested bullet still nests | |
 | [ ] | iPhone, after a sync: the same card shows the same indentation in a study session and in the notification's long-press (answer) | |
 
+## Phase 3.17: Nothing lost when a folder is deleted
+
+| ✓ | Test | Notes |
+|---|---|---|
+| [ ] | Sync, then delete a folder in the editor. Before syncing again, add a card inside that folder on the phone. After the next sync the card is on the phone and in the editor under **Unfiled** | |
+| [ ] | The same with a new subfolder written inside the deleted folder: it appears under Unfiled with its cards | |
+
 ## App icon
 
 | ✓ | Test | Notes |

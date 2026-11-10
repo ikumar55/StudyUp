@@ -77,6 +77,37 @@ struct SyncIntegrationTests {
         #expect(!remaining.contains(macFolderID))
     }
 
+    /// A card written on the phone in a folder the Mac has just deleted must not vanish: the Mac moves it
+    /// to Unfiled and the phone follows, instead of deleting it along with the folder.
+    @Test func aCardWrittenInAFolderDeletedOnTheMacIsKept() async throws {
+        defer { engine.unpair() }
+        let folder = Folder(name: "Doomed \(UUID().uuidString.prefix(6))")
+        context.insert(folder)
+        let existing = Card(front: "Already there", back: "A")
+        context.insert(existing)
+        existing.folder = folder
+        try await pairAndSync()
+
+        _ = try await api("DELETE", "api/folders/\(folder.syncID!.uuidString.lowercased())")
+        try await Task.sleep(for: .milliseconds(50))
+        let written = Card(front: "Written after the Mac deleted the folder", back: "B")
+        context.insert(written)
+        written.folder = folder
+        await engine.sync(context: context)
+        #expect(engine.status == .idle, "\(engine.status)")
+
+        let cards = try context.fetch(FetchDescriptor<Card>())
+        let kept = try #require(cards.first { $0.front == written.front })
+        #expect(kept.folder?.name == "Unfiled")
+        #expect(kept.folder?.parent == nil)
+        #expect(!cards.contains { $0.front == "Already there" }, "the card that was there before the delete goes with the folder")
+
+        let library = try #require(try await api("GET", "api/library") as? [String: Any])
+        let macCard = try #require((library["cards"] as? [[String: Any]])?.first { ($0["front"] as? String) == written.front })
+        let macFolder = try #require((library["folders"] as? [[String: Any]])?.first { ($0["id"] as? String) == (macCard["folderId"] as? String) })
+        #expect(macFolder["name"] as? String == "Unfiled")
+    }
+
     @Test func imagesFlowBothWays() async throws {
         defer { engine.unpair() }
         let folder = Folder(name: "Images \(UUID().uuidString.prefix(6))")

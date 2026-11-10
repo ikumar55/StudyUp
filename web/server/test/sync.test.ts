@@ -314,6 +314,62 @@ describe('sync', () => {
     assert.equal(store.card(recent.id)?.deleted, false)
   })
 
+  test('a card written on the phone in a folder deleted on the Mac moves to Unfiled and goes back', async () => {
+    const token = await pairedToken()
+    const os = folder()
+    const { cursor } = await sync(token, { folders: [os] })
+    store.deleteFolder(os.id, 2000)
+
+    const written = card(os.id, { updatedAt: 3000 })
+    const response = await sync(token, { cursor, cards: [written] })
+
+    const unfiled = store.library().folders.find((f) => f.name === 'Unfiled')
+    assert.ok(unfiled)
+    assert.equal(unfiled.parentId, null)
+    assert.equal(store.library().cards.find((c) => c.id === written.id)?.folderId, unfiled.id)
+    // The phone hears about the Unfiled folder, the moved card (newer than its own copy), and the delete.
+    assert.ok(response.folders.some((f) => f.id === unfiled.id && !f.deleted))
+    const sentBack = response.cards.find((c) => c.id === written.id)
+    assert.equal(sentBack?.folderId, unfiled.id)
+    assert.ok(sentBack!.updatedAt > written.updatedAt)
+    assert.ok(response.folders.some((f) => f.id === os.id && f.deleted))
+  })
+
+  test('a Mac edit newer than a phone delete is moved to Unfiled too, and Unfiled is reused', async () => {
+    const token = await pairedToken()
+    const os = folder()
+    const ml = folder({ name: 'ML' })
+    const { cursor } = await sync(token, { folders: [os, ml] })
+    const [recent] = store.createCards(os.id, [{ front: 'Q', back: 'A' }], 3000)
+    await sync(token, { cursor, folders: [{ ...os, deleted: true, updatedAt: 2000 }] })
+    const unfiled = store.library().folders.filter((f) => f.name === 'Unfiled')
+    assert.equal(unfiled.length, 1)
+    assert.equal(store.card(recent.id)?.folderId, unfiled[0].id)
+
+    // A second orphan later lands in the same folder.
+    const { cursor: next } = await sync(token, { cursor, folders: [] })
+    store.deleteFolder(ml.id, 4000)
+    await sync(token, { cursor: next, cards: [card(ml.id, { updatedAt: 5000 })] })
+    assert.equal(store.library().folders.filter((f) => f.name === 'Unfiled').length, 1)
+    assert.equal(store.library().cards.filter((c) => c.folderId === unfiled[0].id).length, 2)
+  })
+
+  test('a folder created on the phone inside a folder deleted on the Mac moves to Unfiled with its cards', async () => {
+    const token = await pairedToken()
+    const os = folder()
+    const { cursor } = await sync(token, { folders: [os] })
+    store.deleteFolder(os.id, 2000)
+
+    const sub = folder({ name: 'New', parentId: os.id, updatedAt: 3000 })
+    const inside = card(sub.id, { updatedAt: 3000 })
+    await sync(token, { cursor, folders: [sub], cards: [inside] })
+
+    const library = store.library()
+    const unfiled = library.folders.find((f) => f.name === 'Unfiled')!
+    assert.equal(library.folders.find((f) => f.id === sub.id)?.parentId, unfiled.id)
+    assert.equal(library.cards.find((c) => c.id === inside.id)?.folderId, sub.id)
+  })
+
   test('review logs are stored once and restored on a first sync', async () => {
     const token = await pairedToken()
     const os = folder()

@@ -187,6 +187,11 @@ Found in the web editor: code pasted without a ``` fence lost its indents on Sav
 - [x] **Web: leading spaces and tabs in card text are kept exactly as typed**, for code and ordinary text alike (`keepIndentation` in `format.ts`: they become non-breaking spaces before Markdown sees them). Fenced code and math already kept theirs; bullet and numbered lists (and lines continuing them) keep Markdown's nesting
 - The iPhone already did this (it renders text as inline Markdown preserving whitespace), so nothing changed there. Considered and dropped: auto-wrapping pasted code in a fence (it changes what you typed)
 
+### Phase 3.17: No lost cards when a folder is deleted on one side (2026-11-10)
+A card written on the phone inside a folder the Mac had just deleted (or a Mac edit newer than a phone delete) ended up live inside a deleted folder: invisible in the editor, and deleted on the phone along with the folder, with no way back in the app.
+- [x] After each sync merge, the Mac moves any live card or folder whose folder is deleted into a top-level **Unfiled** folder (created once, then reused) and sends it back, so the phone moves it before it processes the folder delete (`Store.#rescueOrphans`)
+- An edit older than the delete still loses to it; the delete came after the edit
+
 ### Phase 4: Nice to have
 - [x] App icon (2026-10-26): two stacked cards with a rising line, matching the web editor's favicon; light, dark and tinted versions. Drawn by `scripts/make-app-icon.swift`
 - [ ] Home-screen widget showing the next due card
@@ -230,7 +235,6 @@ Ideas from the 2026-10-26 research (code review of both apps, plus spaced-repeti
 - **"Recently deleted"** (M): possible now that deletes from the phone keep their text on the Mac.
 
 **Known issues** (smaller, from the same review)
-- A card added or edited on the phone inside a folder deleted on the Mac (before the next sync) is lost on the phone.
 - An open study session or card editor can hold a card that a sync just deleted.
 - A crash-corrupted database leaves the server restarting every 10 s with no clear message.
 - Editor: a quick-add draft holding a pasted image, saved more than 7 days later, has a broken image; leftover `*.partial` image files are never cleaned up.

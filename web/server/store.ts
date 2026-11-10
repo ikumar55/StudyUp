@@ -224,6 +224,9 @@ export class Store {
         insertLog.run(log.id, log.cardId, log.reviewedAt, log.rating, log.stateBefore, this.#nextSeq())
       }
 
+      // What was just rehomed differs from what the phone sent, so it must go back.
+      for (const id of this.#rescueOrphans()) echoed.delete(id)
+
       const folders = this.#folders('WHERE seq > ? ORDER BY seq', request.cursor).filter((f) => !echoed.has(f.id))
       const cards = this.#cards('WHERE seq > ? ORDER BY seq', request.cursor).filter((c) => !echoed.has(c.id))
       for (const id of sendBack.folders) if (!folders.some((f) => f.id === id)) folders.push(this.folder(id)!)
@@ -343,6 +346,32 @@ export class Store {
       if (current.id === ancestorId) return true
     }
     return false
+  }
+
+  /** A card or folder written after its folder was deleted (a phone edit newer than a Mac delete, or a
+   *  Mac edit newer than a phone delete) would be invisible here and deleted with the folder on the
+   *  phone. Both go into a top-level "Unfiled" folder instead, and go back to the phone from there.
+   *  Returns the ids of everything moved. */
+  #rescueOrphans(now = Date.now()): string[] {
+    const orphanFolders = this.#folders(
+      'WHERE deleted = 0 AND parent_id IS NOT NULL AND parent_id NOT IN (SELECT id FROM folders WHERE deleted = 0)')
+    const orphanCards = this.#cards(
+      'WHERE deleted = 0 AND folder_id NOT IN (SELECT id FROM folders WHERE deleted = 0)')
+    if (orphanFolders.length === 0 && orphanCards.length === 0) return []
+
+    const unfiled = this.#folders("WHERE deleted = 0 AND parent_id IS NULL AND name = 'Unfiled' ORDER BY created_at")[0]
+      ?? this.#writeFolder({ id: randomUUID(), name: 'Unfiled', parentId: null, createdAt: now, updatedAt: now, deleted: false })
+    const moved = [unfiled.id]
+    // Newer than the record the phone holds, so the phone applies the move.
+    for (const orphan of orphanFolders) {
+      this.#writeFolder({ ...orphan, parentId: unfiled.id, updatedAt: Math.max(now, orphan.updatedAt + 1) })
+      moved.push(orphan.id)
+    }
+    for (const orphan of orphanCards) {
+      this.#writeCard({ ...orphan, folderId: unfiled.id, updatedAt: Math.max(now, orphan.updatedAt + 1) })
+      moved.push(orphan.id)
+    }
+    return moved
   }
 
   /** Marks everything inside a deleted folder as deleted too. For a delete synced from the phone,

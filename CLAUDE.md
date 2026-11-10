@@ -51,6 +51,7 @@ web/                         Mac web app (see web/README.md)
   - Two databases: SwiftData on the phone, SQLite on the Mac at `~/Library/Application Support/StudyUp/`. They share UUIDs (`syncID`).
   - The phone always initiates with `POST /sync {cursor, changes}`; the Mac merges and returns what changed after the cursor.
   - Content: newest `updatedAt` wins per record. Progress: newest `progress.updatedAt` wins. It's normally written only by the phone; the web app's Review today and Reset progress also write it.
+  - A card or folder left inside a folder deleted on the other side (a newer edit) is moved to a top-level "Unfiled" folder by the Mac after each merge (`Store.#rescueOrphans`) and sent back; the phone's own orphan rehoming covers cards with no folder at all.
   - Deletes travel as tombstones; the Mac keeps a deleted record's text. Review logs are append-only and come back on a cursor-0 sync, which restores a reinstalled app.
   - Edit times more than a day ahead of the Mac's clock are capped (`validate.ts`).
   - Each response carries a `databaseId`. If it changes (the Mac's database was replaced), the phone does a full sync: cursor 0, everything sent, review logs marked unsent.
