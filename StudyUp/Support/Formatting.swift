@@ -29,6 +29,13 @@ nonisolated enum DueText {
         }
     }
 
+    /// When a notification goes out: "at 2:15 PM" today, "tomorrow at 9:45 AM", "Friday at 9:45 AM".
+    static func notificationTime(_ date: Date, calendar: Calendar = .current) -> String {
+        let time = "at \(date.formatted(date: .omitted, time: .shortened))"
+        if calendar.isDateInToday(date) { return time }
+        return calendar.isDateInTomorrow(date) ? "tomorrow \(time)" : "\(date.formatted(.dateTime.weekday(.wide))) \(time)"
+    }
+
     /// A card's status ("later today", "tomorrow", "in 4 days"), going by when a notification brings
     /// it: a card due after today's last notification comes tomorrow.
     static func comesBack(_ due: Date, now: Date = .now) -> String {

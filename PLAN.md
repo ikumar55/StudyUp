@@ -192,6 +192,22 @@ A card written on the phone inside a folder the Mac had just deleted (or a Mac e
 - [x] After each sync merge, the Mac moves any live card or folder whose folder is deleted into a top-level **Unfiled** folder (created once, then reused) and sends it back, so the phone moves it before it processes the folder delete (`Store.#rescueOrphans`)
 - An edit older than the delete still loses to it; the delete came after the edit
 
+### Phase 3.18: Steadier notifications, safer answers, and polish (2026-12-30)
+From a full review of the app on the simulator.
+- [x] **Notifications no longer drift later on light days.** With only a few cards due, each time the app opened it spread them over the times left, so the next one slid from 12:45 to 2:15, 3:45, 5:15… A replan now keeps the times already planned (`ReminderPlanner.planDay(planned:)`): fewer cards drop the last times, more cards fill the widest gaps
+- [x] **A double tap can't answer a card unread.** The answer buttons appear where Show Answer was; taps are ignored for 0.4 s after each change
+- [x] **Undo** (top right in a session, after the first answer): takes back the last answer and shows that card again. The review is removed on the phone; one that already synced stays in the Mac's history
+- [x] **New Card from Home:** + opens the editor with a folder row, starting on the folder of the newest card. New Topic moved to the Topics header. In a folder, + is now New Card in one tap, with the rest under "…"
+- [x] **Progress today:** a ring that fills as you answer, and "4 done · next at 2:15 PM" in place of the notification count, so Home still has few numbers
+- [x] **Cards from one cloze sentence start on different days** (`Cloze.siblingKey`, worked out from the text, so nothing new to sync), and aren't back to back when due the same day
+- [x] Look and feel: readable answer-button colors and gray text (contrast), card slide and light haptics, "Done for now" with the next notification's time and Done where your thumb is, "N left" under the title, Study These Now above a notification's cards
+- [x] **Calmer answer screen:** the question and answer sit on a card, and Wrong/Right/Easy are soft tints (`AnswerButtonStyle`) instead of three bright blocks, so the card is what stands out
+- [x] **Light days start in the morning.** A new plan's first notification takes the day's first time (9:45 by default) and the rest spread out after it (`ReminderPlanner.targets`). A single one used to land mid-afternoon, late for a same-day check
+- [x] **Folder picker as a tree:** each topic is its own group with its folders indented under it, instead of rows repeating "OS Fundamentals › …". New Card's folder row shows the folder's name with the ones above it in small type
+- [x] **Today is a timeline:** sent notifications (a check when done, "3 cards waiting" when not), a line for now, and what's coming, joined down the side
+- [x] **A color for each topic** (`TopicColor`), picked automatically from its id: its folders and badges, the folder picker, and the folder name over a question. The rest of Home is unchanged (see "your day as dots" under To consider for the other option)
+- [x] **Home no longer contradicts itself.** "Today: 8 cards left" sat above "Nothing to study yet". When nothing can be studied yet there's now one row, "8 cards later today · 10 done · next at 2:15 PM"; Study now shows only when it has cards. In a folder the waiting row reads "More later today · These cards aren't ready yet"
+
 ### Phase 4: Nice to have
 - [x] App icon (2026-10-26): two stacked cards with a rising line, matching the web editor's favicon; light, dark and tinted versions. Drawn by `scripts/make-app-icon.swift`
 - [ ] Home-screen widget showing the next due card
@@ -208,7 +224,7 @@ Ideas from the 2026-10-26 research (code review of both apps, plus spaced-repeti
 - **Upgrade to FSRS-6, together with optimizing weights** (S + M). Two more weights: a trainable forgetting curve, and same-day reviews that help less once a card is well known. Its benchmark gains (log loss 0.46 → 0.38 with same-day reviews) come mostly from weights fitted to your own history; with default weights it mostly changes the day-gaps (4 → 14 → 44, Easy's 16) rather than clearly improving them. So do it with the optimizer below, after a few hundred reviews. Decided 2026-10-26 to keep FSRS-5 until then. The official [swift-fsrs](https://github.com/open-spaced-repetition/swift-fsrs) can check our numbers. FSRS-7 (two memory traces, built for same-day reviews) exists but isn't in a stable release yet.
 - **Load balancing** (S–M). Fuzz (Phase 3.10) already spreads cards across nearby days; load balancing would pick the least busy day within the fuzz range, as Anki does since 24.11. It needs every card's due date when computing button labels (in sessions and when planning notifications), so it's more code. Worth it if some days feel crowded.
 - **Keep Going past today's new cards** (S). Now that new cards are limited to what fits in reminders (Phase 3.9), a session's Keep Going could offer a few extra new cards on days you want to study more. Their same-day checks would then compete for reminder slots.
-- **Keep cloze siblings apart** (M). Cards from one cloze sentence give away each other's answers, and today they arrive in back-to-back reminders. Needs an optional `noteID` on cards (mirrored in `protocol.ts`), then at most one sibling per day.
+- ~~Keep cloze siblings apart~~: built 2026-12-30 (Phase 3.18), without a `noteID`.
 - **Cards that keep failing** (S). After ~6–8 lapses, stop putting the card in reminders and list it as "Cards to rewrite" in the web editor. `lapses` already syncs.
 - **Optimize FSRS weights on the Mac** (M; Phase 4 item). The Mac already has every review log. `@open-spaced-repetition/binding` runs the official optimizer in Node; send the weights to the phone as a synced record. Re-run when the review count doubles; no button.
 
@@ -219,10 +235,19 @@ Ideas from the 2026-10-26 research (code review of both apps, plus spaced-repeti
 - **Reminder hours past midnight, and a 4 AM day boundary** (M). "Until 1:00 AM" currently turns reminders off entirely, and a 00:30 session counts toward the next day.
 
 **iPhone app**
+- **Home: "your day as dots"** (S; liked on 2026-12-30, kept for later). In place of the ring, a row of dots under "Today: 8 cards left / Next at 2:15 PM", one per notification that day: filled with a check when its cards are done, an empty ring when still to come, joined by a thin line. A small version of the Today timeline, and tapping it opens that. Study now sits under it in the same card; the topic list stays as it is:
+
+  ```
+  Today: 8 cards left              ›
+  Next at 2:15 PM
+  (✓)──(✓)──( )──( )──( )
+  ─────────────────────────────────
+  ▶ Study now
+  ```
+  Also considered: a big ring with colored topic tiles (too much), the next question as a card, and the day's status as the large title.
 - ~~Pause and Focus folders~~: built 2026-10-27 (Phase 3.13). Showing or changing them in the web editor would need a synced folder field, mirrored in `protocol.ts` / `SyncProtocol.swift`.
-- **New Card from Home** (S–M). Adding a card takes Home → topic → folder → + → New Card. A Home button (last-used folder, with a folder picker in the editor) plus a long-press app-icon shortcut.
-- **Undo the last grade** (S–M). A mis-tapped Wrong can't be taken back.
-- **Accessibility** (S). The three grade buttons truncate at large text sizes (stack them); inline math has no VoiceOver label.
+- ~~New Card from Home~~ and ~~Undo the last grade~~: built 2026-12-30 (Phase 3.18). A long-press app-icon shortcut for New Card is still open.
+- **Accessibility** (S). Inline math has no VoiceOver label.
 - **Performance with thousands of cards** (M). Home and folder views rebuild study queues for every topic on each render; full-size images are decoded on the main thread.
 - **Try App Groups on the free account** (10-minute test). Apple's capability table lists App Groups as available to free accounts, contrary to our assumption. If they work: a home-screen widget, and the notification extension could read images directly.
 - Interactive widget, App Shortcuts ("Study now"), a lock-screen Live Activity: possible later; Live Activity buttons don't work while the phone is locked.
@@ -256,7 +281,7 @@ Considered and skipped: streaks (pressure), typing the answer (too slow on a loc
 ## Notification design notes
 
 - iOS keeps at most **64 pending local notifications** per app, and apps can't run code in the background on demand. So reminders are **planned ahead** (up to 7 days, within a 60-notification budget) and replanned whenever the app runs, including when a card is graded from a notification.
-- Each day has fixed reminder times: "up to N a day" slots, each in the middle of its share of the active hours (9–21 with 8 a day: 9:45, 11:15, … 20:15). A plan uses only as many as the due cards need (due cards ÷ cards per reminder), spread over the slots still ahead, and reminders already sent today count toward N. So replanning never moves a reminder or adds extra ones.
+- Each day has fixed reminder times: "up to N a day" slots, each in the middle of its share of the active hours (9–21 with 8 a day: 9:45, 11:15, … 20:15). A plan uses only as many as the due cards need (due cards ÷ cards per reminder), the first in the first slot still ahead and the rest spread after it, and reminders already sent today count toward N. So replanning never adds extra ones, and it keeps the times already planned for today, so opening the app never pushes the next one later.
 - A card that isn't ready at its slot (e.g. a 3-hour check) goes in the first slot after it's ready.
 - Active hours are clock times on each day (not minutes after midnight), so they hold when the clocks change.
 - During a study session in the app, reminders arrive quietly (Notification Center only).

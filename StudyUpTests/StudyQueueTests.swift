@@ -203,4 +203,85 @@ struct StudyQueueTests {
         #expect(session.reviewedCount == 2)
         #expect(card.due > now)
     }
+
+    // MARK: Undo
+
+    @Test func undoPutsTheCardBackAsItWas() throws {
+        let card = makeCard("card")
+        let session = StudySession(title: "Test", cards: [card], fsrs: FSRS())
+        let before = card.schedule
+        #expect(!session.canUndo)
+        session.grade(.easy, context: context, now: now)
+        #expect(session.current == nil)
+        session.undo(context: context, now: now.addingTimeInterval(5))
+        #expect(session.current === card)
+        #expect(card.schedule == before)
+        #expect(session.reviewedCount == 0)
+        #expect(!session.canUndo)
+        #expect(try context.fetchCount(FetchDescriptor<ReviewLog>()) == 0)
+        // Newer than the undone answer, so it wins on the Mac too.
+        #expect(card.progressUpdatedAt == now.addingTimeInterval(5))
+        // Answering it again counts.
+        session.grade(.again, context: context, now: now)
+        #expect(card.reps == 1)
+        #expect(try context.fetchCount(FetchDescriptor<ReviewLog>()) == 1)
+    }
+
+    @Test func undoLeavesAnAnswerGivenMeanwhileFromANotification() {
+        let card = makeCard("card")
+        let session = StudySession(title: "Test", cards: [card], fsrs: FSRS())
+        session.grade(.good, context: context, now: now)
+        card.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(60))
+        session.undo(context: context, now: now.addingTimeInterval(90))
+        #expect(card.reps == 2)
+    }
+
+    // MARK: Cards from the same cloze sentence
+
+    private func makeCloze(_ question: String) -> [Card] {
+        Cloze.expand(question).enumerated().map { index, side in
+            let card = makeCard(side.front)
+            card.back = side.back
+            card.createdAt = now.addingTimeInterval(Double(index))
+            return card
+        }
+    }
+
+    @Test func siblingsShareAKeyAndOtherCardsHaveNone() {
+        let cards = makeCloze("A **strong** {{mutex}} and a {{semaphore::counter}}.")
+        #expect(cards.count == 2)
+        #expect(cards[0].siblingKey != nil && cards[0].siblingKey == cards[1].siblingKey)
+        #expect(makeCard("plain").siblingKey == nil)
+    }
+
+    @Test func onlyOneNewCardPerClozeSentenceStartsEachDay() {
+        let cloze = makeCloze("A {{mutex}} and a {{semaphore}}.")
+        let other = makeCard("other")
+        let all = cloze + [other]
+        #expect(Set(StudyQueue.build(from: all, newLimit: 10, now: now)) == [cloze[0], other])
+        let dayStart = Calendar.current.startOfDay(for: now)
+        #expect(Set(StudyQueue.reminderCandidates(from: all, dayStart: dayStart, newLimit: 10).map(\.card)) == [cloze[0], other])
+
+        // Answered today: the second still waits. Days later, it's free to start.
+        cloze[0].record(.easy, fsrs: FSRS(), context: context, now: now)
+        #expect(StudyQueue.build(from: all, newLimit: 10, now: now) == [other])
+        #expect(StudyQueue.build(from: all, newLimit: 10, now: now.addingTimeInterval(2 * 86_400)).contains(cloze[1]))
+    }
+
+    @Test func aHeldBackSiblingDoesNotUseUpANewCardPlace() {
+        let cloze = makeCloze("A {{mutex}} and a {{semaphore}}.")
+        let other = makeCard("other")
+        other.createdAt = now.addingTimeInterval(60)
+        #expect(StudyQueue.build(from: cloze + [other], newLimit: 2, now: now) == [cloze[0], other])
+    }
+
+    @Test func siblingsDueTheSameDayAreNotBackToBack() {
+        let cloze = makeCloze("A {{mutex}} and a {{semaphore}}.")
+        let other = makeCard("other", state: .review, due: now)
+        for card in cloze {
+            card.stateRaw = CardState.review.rawValue
+            card.due = now.addingTimeInterval(-3600)
+        }
+        #expect(StudyQueue.build(from: cloze + [other], newLimit: 0, now: now).map { $0 === other } == [false, true, false])
+    }
 }

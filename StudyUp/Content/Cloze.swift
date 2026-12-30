@@ -22,6 +22,14 @@ nonisolated enum Cloze {
         text.contains(pattern)
     }
 
+    /// What cards made from the same cloze sentence have in common: the whole sentence, which each one's
+    /// back shows with a different answer in bold. Nil for other cards. Worked out from the text, so it
+    /// needs no stored link; editing one of the cards separates it from the others.
+    static func siblingKey(front: String, back: String) -> String? {
+        guard front.contains("**[") else { return nil }
+        return back.replacingOccurrences(of: "**", with: "")
+    }
+
     /// The cards a cloze question makes, in order of first appearance. Empty if there are no blanks.
     static func expand(_ question: String, extra: String = "") -> [(front: String, back: String)] {
         var unnumbered = 0

@@ -114,7 +114,7 @@ Set up first: run `web/scripts/install-service.sh` on the Mac, then open http://
 
 | ✓ | Test | Notes |
 |---|---|---|
-| [ ] | Over a whole day, the reminders that arrive never go past "Up to N a day", even when you answer each one right away (count them in Home → Today → Earlier today) | |
+| [ ] | Over a whole day, the reminders that arrive never go past "Up to N a day", even when you answer each one right away (count the ones above "Now" in Home → Today) | |
 | [ ] | Reminders arrive at the same times every day (at 9–9 with 8 a day: 9:45, 11:15, 12:45 …), and opening the app doesn't move the next one | |
 | [ ] | **Sun Nov 1 (clocks go back):** the first reminder comes at 9:45, not 8:45; Settings still shows From 9:00 | |
 | [ ] | During a study session, a reminder doesn't pop up over it; it's waiting quietly in Notification Center | |
@@ -147,7 +147,7 @@ Set up first: run `web/scripts/install-service.sh` on the Mac, then open http://
 |---|---|---|
 | [ ] | Home under "Today: N cards left" reads "Over 2 notifications · next at 5:15 PM" (or "Next notification at …" when one is left) | |
 | [ ] | The app says "notification" everywhere: Settings section and toggle, "cards per notification", Send a Test Notification, the Wrong button's "next notification", the Today screen | |
-| [ ] | With the app open on Home or Today when a notification arrives: Home moves on to the next time, and Today moves it to "Earlier today" | |
+| [ ] | With the app open on Home or Today when a notification arrives: Home moves on to the next time, and "Now" on Today moves below it | |
 
 ## Phase 3.12: The end of the day follows the last notification
 
@@ -156,13 +156,13 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 | ✓ | Test | Notes |
 |---|---|---|
 | [ ] | Answer a card Wrong after 8:15 PM, then go Home: the top row says "All done for today · next tomorrow at 9:45", not "1 card left" | |
-| [ ] | Home's "Today: N cards left" matches the cards listed under Coming up on the Today screen | |
+| [ ] | Home's "Today: N cards left" matches the cards below "Now" on the Today screen (ones still waiting above it are planned again below, so count them once) | |
 | [ ] | Around 6 PM, the Right button on a card still being learned says "tomorrow" (its check would come after 8:15 PM); before 5 PM it says "in a few hours" | |
 | [ ] | The long-pressed evening notification's Right button says the same as the app would | |
 | [ ] | That card's status (in its folder list and the card editor) also says "Due tomorrow", not "Due later today" | |
 | [ ] | Home shows one count: "Today: N cards left". Study now reads "Go through today's cards now" with no number | |
 | [ ] | The topic badges on Home add up to "Today: N cards left"; subfolder badges add up to their topic's | |
-| [ ] | Answer the last ready card Wrong: Study now says "Nothing to study yet · Cards you just answered come back later" while the top row still counts it | |
+| [ ] | Answer the last ready card Wrong: Study now goes away, and the top row reads "1 card later today" | |
 | [ ] | After the last notification, with cards ready: the top row says "All done for today" and Study now says "Get ahead on tomorrow's cards" | |
 | [ ] | A folder's own Study now reads "Go through this folder's cards now" | |
 | [ ] | After 5:15 PM, Study now and notifications start no new cards (their 3-hour check wouldn't fit); new cards earlier in the day get a check notification the same day | |
@@ -196,7 +196,7 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 
 | ✓ | Test | Notes |
 |---|---|---|
-| [ ] | Ignore a notification (don't open or answer it), then open the app: Today shows that notification under Earlier today with a blue dot, not a check | |
+| [ ] | Ignore a notification (don't open or answer it), then open the app: Today says how many of its cards are waiting, with a blue dot instead of a check | |
 | [ ] | Tap it: its cards are listed with "Sent at …"; Study These Now goes through the unanswered ones; afterwards the dot is a check | |
 | [ ] | Study now includes the ignored cards, including a new card ignored in the morning and opened in the evening | |
 | [ ] | After the day's last notification, with ignored cards left: Home says "Today: N cards left" · "From earlier notifications" | |
@@ -215,6 +215,28 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 |---|---|---|
 | [ ] | Sync, then delete a folder in the editor. Before syncing again, add a card inside that folder on the phone. After the next sync the card is on the phone and in the editor under **Unfiled** | |
 | [ ] | The same with a new subfolder written inside the deleted folder: it appears under Unfiled with its cards | |
+
+## Phase 3.18: Steadier notifications, safer answers, and polish
+
+| ✓ | Test | Notes |
+|---|---|---|
+| [ ] | On a day with only a few cards, open the app several times: "next at …" never gets later | |
+| [ ] | Double-tap Show Answer: the answer shows, and no card is graded | |
+| [ ] | Answer a card, then tap the undo arrow (top right): the same card is back with its answer, and can be answered again | |
+| [ ] | Undo also works on the "Done for now" screen | |
+| [ ] | Home: + opens New Card with a folder row; picking another folder puts the card there | |
+| [ ] | Home: the folder icon beside "Topics" makes a new topic; in a folder, "…" has New Subfolder, Rename, Pause and Focus | |
+| [ ] | Home: the ring fills and "N done" goes up with every answer, in the app or from a notification | |
+| [ ] | Add a cloze card with two blanks: only one of the two comes up that day | |
+| [ ] | You feel a light tap when showing an answer and when grading | |
+| [ ] | Today is a timeline: done notifications have a check, one you didn't answer says "3 cards waiting", "Now" sits between past and coming, and tapping a stop shows its cards | |
+| [ ] | Each topic has its own color on Home, inside its folders, in New Card's folder list and over the question; it stays the same after reopening the app and after adding a topic | |
+| [ ] | On a day with only a few cards, the first notification comes in the morning (9:45 by default), not the afternoon | |
+| [ ] | New Card → folder row: topics are groups with their folders indented; one tap picks a folder and goes back | |
+| [ ] | The answer screen shows the question and answer on a card, with soft red, green and blue buttons; easy to read in light and dark mode, indoors and outside | |
+| [ ] | A card with code or an image: the code box stands out from the card, and swiping across the image scrolls instead of opening it | |
+| [ ] | When nothing is ready, Home has one row, "N cards later today"; Study now comes back when cards are ready | |
+| [ ] | A folder whose cards aren't ready says "More later today" | |
 
 ## App icon
 

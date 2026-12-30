@@ -4,8 +4,14 @@ import SwiftUI
 struct StudySessionView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let session: StudySession
     @State private var isRevealed = false
+    /// The answer buttons appear where Show Answer was, so taps are ignored for a moment after each
+    /// change: a double tap can't answer a card unread, or reveal the next one.
+    @State private var ignoresTapsUntil = Date.distantPast
+    @State private var isGoingBack = false
 
     var body: some View {
         NavigationStack {
@@ -16,19 +22,24 @@ struct StudySessionView: View {
                     finishedView
                 }
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(session.title)
+            .navigationSubtitle(session.current == nil ? "" : "\(session.queue.count) left")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") { dismiss() }
                 }
-                if session.current != nil {
+                if session.canUndo {
                     ToolbarItem(placement: .primaryAction) {
-                        Text("\(session.queue.count) left")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                        Button("Undo Last Answer", systemImage: "arrow.uturn.backward", action: undo)
                     }
                 }
+            }
+            .sensoryFeedback(trigger: isRevealed) { _, revealed in revealed ? .impact(weight: .light) : nil }
+            .sensoryFeedback(trigger: session.reviewedCount) { old, new in
+                guard new > old else { return nil }
+                return session.current == nil ? .success : .impact(weight: .medium)
             }
         }
     }
@@ -37,10 +48,10 @@ struct StudySessionView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if let path = card.folder?.path {
-                        Text(path)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    if let folder = card.folder {
+                        Text(folder.path)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(folder.topicColor.text)
                     }
                     CardContentView(text: card.front, style: .title2, weight: .semibold)
                     if isRevealed {
@@ -52,8 +63,14 @@ struct StudySessionView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
             }
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 26))
             .contentShape(Rectangle())
             .onTapGesture { reveal() }
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .id(card.persistentModelID)
+            .transition(reduceMotion ? .opacity : .push(from: isGoingBack ? .leading : .trailing))
 
             controls
                 .padding()
@@ -65,16 +82,18 @@ struct StudySessionView: View {
         if isRevealed {
             let now = Date.now
             let previews = session.previews(now: now)
-            HStack(spacing: 10) {
-                gradeButton(.again, title: "Wrong", color: .red, preview: previews[.again], now: now)
-                gradeButton(.good, title: "Right", color: .green, preview: previews[.good], now: now)
-                gradeButton(.easy, title: "Easy", color: .blue, preview: previews[.easy], now: now)
+            // Side by side, all the same height; stacked at the largest text sizes so nothing truncates.
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                gradeButton(.again, title: "Wrong", color: .wrongAnswer, preview: previews[.again], now: now)
+                gradeButton(.good, title: "Right", color: .rightAnswer, preview: previews[.good], now: now)
+                gradeButton(.easy, title: "Easy", color: .easyAnswer, preview: previews[.easy], now: now)
             }
+            .fixedSize(horizontal: false, vertical: true)
         } else {
             Button(action: reveal) {
-                Text("Show Answer")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
+                wideLabel("Show Answer")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -83,11 +102,13 @@ struct StudySessionView: View {
 
     private func gradeButton(_ rating: Rating, title: String, color: Color, preview: CardSchedule?, now: Date) -> some View {
         Button {
-            session.grade(rating, context: context)
-            try? context.save()
-            // So a reminder planned for this card doesn't go off while you're still studying.
-            ReminderScheduler.shared.rescheduleSoon(context: context)
-            isRevealed = false
+            guard acceptsTap() else { return }
+            isGoingBack = false
+            withAnimation(.snappy(duration: 0.3)) {
+                session.grade(rating, context: context)
+                isRevealed = false
+            }
+            saveAndReplan()
         } label: {
             VStack(spacing: 2) {
                 Text(title)
@@ -97,33 +118,93 @@ struct StudySessionView: View {
                         .font(.caption)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(color)
-        .controlSize(.large)
+        .buttonStyle(AnswerButtonStyle(color: color))
     }
 
     private var finishedView: some View {
-        ContentUnavailableView {
-            Label("All caught up", systemImage: "checkmark.circle.fill")
-        } description: {
-            Text(session.reviewedCount == 0
-                 ? "Nothing is due right now."
-                 : "You reviewed \(session.reviewedCount) \(session.reviewedCount == 1 ? "card" : "cards").")
-        } actions: {
-            if session.moreDueCount > 0 {
-                Button("Keep Going (\(session.moreDueCount) more)") { session.keepGoing() }
-                    .buttonStyle(.borderedProminent)
-                Button("Done") { dismiss() }
-            } else {
-                Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+            ContentUnavailableView {
+                Label {
+                    Text(session.reviewedCount == 0 ? "Nothing to study right now" : "Done for now")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+            } description: {
+                if session.reviewedCount > 0 {
+                    Text("You reviewed \(session.reviewedCount) \(session.reviewedCount == 1 ? "card" : "cards").")
+                }
+                if let next = nextNotification { Text(next) }
             }
+            .frame(maxHeight: .infinity)
+
+            // Where the answer buttons were, so your thumb is already there.
+            VStack(spacing: 10) {
+                if session.moreDueCount > 0 {
+                    Button {
+                        guard acceptsTap() else { return }
+                        withAnimation(.snappy(duration: 0.3)) { session.keepGoing() }
+                    } label: {
+                        wideLabel("Keep Going (\(session.moreDueCount) more)")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button { finish() } label: { wideLabel("Done") }
+                        .buttonStyle(.bordered)
+                } else {
+                    Button { finish() } label: { wideLabel("Done") }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            .controlSize(.large)
+            .padding()
         }
     }
 
+    private func wideLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// "Next notification at 2:15 PM", so it's clear when cards come back.
+    private var nextNotification: String? {
+        let scheduler = ReminderScheduler.shared
+        guard ReminderSettings.load().isEnabled, scheduler.canSchedule, let next = scheduler.nextReminderDate else { return nil }
+        return "Next notification \(DueText.notificationTime(next))"
+    }
+
     private func reveal() {
+        guard !isRevealed, acceptsTap() else { return }
         withAnimation(.easeOut(duration: 0.2)) { isRevealed = true }
+    }
+
+    /// Takes back the last answer and shows that card with its answer, ready to grade again.
+    private func undo() {
+        isGoingBack = true
+        ignoresTapsUntil = .now.addingTimeInterval(0.4)
+        withAnimation(.snappy(duration: 0.3)) {
+            session.undo(context: context)
+            isRevealed = true
+        }
+        saveAndReplan()
+    }
+
+    private func finish() {
+        guard acceptsTap() else { return }
+        dismiss()
+    }
+
+    private func acceptsTap() -> Bool {
+        guard Date.now >= ignoresTapsUntil else { return false }
+        ignoresTapsUntil = .now.addingTimeInterval(0.4)
+        return true
+    }
+
+    private func saveAndReplan() {
+        try? context.save()
+        // So a reminder planned for this card doesn't go off while you're still studying.
+        ReminderScheduler.shared.rescheduleSoon(context: context)
     }
 }

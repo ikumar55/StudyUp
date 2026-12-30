@@ -8,13 +8,14 @@ import SwiftData
 final class Presenter {
     enum Sheet: Identifiable {
         case settings
-        case newCard(Folder)
+        /// A card for a folder; from Home, with a way to pick another one.
+        case newCard(Folder, picksFolder: Bool = false)
         case editCard(Card)
 
         var id: String {
             switch self {
             case .settings: "settings"
-            case .newCard(let folder): "new-\(folder.persistentModelID.hashValue)"
+            case .newCard(let folder, _): "new-\(folder.persistentModelID.hashValue)"
             case .editCard(let card): "edit-\(card.persistentModelID.hashValue)"
             }
         }

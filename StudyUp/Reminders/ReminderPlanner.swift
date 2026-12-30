@@ -58,9 +58,11 @@ nonisolated enum ReminderPlanner {
     /// - Parameters:
     ///   - candidates: Cards in study order; each card is covered by at most one reminder.
     ///   - alreadySent: Reminders that already went out that day; they count toward `maxPerDay`.
+    ///   - planned: The day's times from the last plan. They're kept, so replanning (which happens every
+    ///     time the app opens) never pushes the next reminder later.
     static func planDay<ID>(
         candidates: [Candidate<ID>], dayStart: Date, now: Date, settings: ReminderSettings,
-        alreadySent: Int = 0, calendar: Calendar = .current
+        alreadySent: Int = 0, planned: [Date] = [], calendar: Calendar = .current
     ) -> [Reminder<ID>] {
         guard settings.isEnabled, !candidates.isEmpty, settings.cardsPerReminder > 0 else { return [] }
         let earliest = now.addingTimeInterval(minimumLeadTime)
@@ -68,14 +70,15 @@ nonisolated enum ReminderPlanner {
         let needed = (candidates.count + settings.cardsPerReminder - 1) / settings.cardsPerReminder
         let count = min(slots.count, settings.maxPerDay - alreadySent, needed)
         guard count > 0 else { return [] }
+        let targets = targets(count: count, slots: slots, planned: planned)
 
         var used = Set<ID>()
         var reminders: [Reminder<ID>] = []
         var nextSlot = 0
         for index in 0..<count {
             let unused = candidates.filter { !used.contains($0.id) }
-            // Spread the reminders evenly over the remaining slots...
-            var target = max(Int((Double(index) + 0.5) * Double(slots.count) / Double(count)), nextSlot)
+            // Aim for the times already planned, or the first slot and an even spread after it...
+            var target = max(targets[index], nextSlot)
             // ...keeping the ones for cards with a latest time (new cards, which come last in study order
             // and so fill the last reminders) early enough for each to get a slot in time...
             let limited = nextSlot < slots.count ? unused.filter { $0.latestAt.map { slots[nextSlot] <= $0 } ?? false } : []
@@ -97,5 +100,22 @@ nonisolated enum ReminderPlanner {
             nextSlot = slot + 1
         }
         return reminders
+    }
+
+    /// Which of `slots` to aim for, in order. Without an earlier plan: the first one, so a day with only a
+    /// few cards starts in the morning and leaves time for same-day checks, then the rest spread evenly.
+    /// With one: the same times, dropping the last ones if fewer are needed, and adding any extra ones in
+    /// the widest gaps.
+    private static func targets(count: Int, slots: [Date], planned: [Date]) -> [Int] {
+        var chosen = Array(slots.indices.filter { planned.contains(slots[$0]) }.prefix(count))
+        guard !chosen.isEmpty else {
+            return (0..<count).map { $0 * slots.count / count }
+        }
+        while chosen.count < count {
+            let gap = { (slot: Int) in chosen.map { abs($0 - slot) }.min() ?? 0 }
+            guard let widest = slots.indices.max(by: { gap($0) < gap($1) }) else { break }
+            chosen.append(widest)
+        }
+        return chosen.sorted()
     }
 }

@@ -15,6 +15,16 @@ final class StudySession: Identifiable {
     /// Each card's review count when the session took it, so a card answered meanwhile from a
     /// notification isn't graded a second time here.
     private var repsWhenQueued: [ObjectIdentifier: Int]
+    /// The answers given so far, so the last one can be undone.
+    private var answers: [Answer] = []
+
+    private struct Answer {
+        let card: Card
+        let scheduleBefore: CardSchedule
+        /// The review this answer recorded, or nil if the card had been answered from a notification.
+        let log: ReviewLog?
+        let repsAfter: Int
+    }
 
     init(title: String, cards: [Card], fsrs: FSRS, refill: (() -> [Card])? = nil) {
         self.title = title
@@ -73,15 +83,35 @@ final class StudySession: Identifiable {
 
     func grade(_ rating: Rating, context: ModelContext, now: Date = .now) {
         guard let card = queue.first else { return }
+        let scheduleBefore = card.schedule
+        var log: ReviewLog?
         if card.reps == repsWhenQueued[ObjectIdentifier(card)] {
-            card.record(rating, fsrs: fsrs, context: context, now: now)
+            log = card.record(rating, fsrs: fsrs, context: context, now: now)
         }
+        answers.append(Answer(card: card, scheduleBefore: scheduleBefore, log: log, repsAfter: card.reps))
         // Each card is shown once per session; one you get wrong comes back in the next reminder.
         queue.removeFirst()
         reviewedCount += 1
         if queue.isEmpty, let refill {
             moreDueCount = refill().count
         }
+    }
+
+    var canUndo: Bool { !answers.isEmpty }
+
+    /// Takes back the last answer (a mis-tap) and shows its card again.
+    func undo(context: ModelContext, now: Date = .now) {
+        guard let answer = answers.popLast() else { return }
+        reviewedCount -= 1
+        moreDueCount = 0
+        // Deleted meanwhile by a sync: nothing to go back to.
+        guard answer.card.modelContext != nil, !answer.card.isDeleted else { return }
+        // Not if it was answered again meanwhile, from a notification.
+        if let log = answer.log, answer.card.reps == answer.repsAfter {
+            answer.card.restore(answer.scheduleBefore, now: now)
+            context.delete(log)
+        }
+        queue.insert(answer.card, at: 0)
     }
 
     /// Continues past the session's limit with everything else that's due.

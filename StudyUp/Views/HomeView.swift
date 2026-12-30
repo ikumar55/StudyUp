@@ -21,6 +21,7 @@ struct HomeView: View {
         // Cards in paused folders, or outside the focused ones, don't come up here.
         let comingUp = allCards.filter(FolderModes.shared.includes)
         let leftToday = StudyQueue.leftToday(from: comingUp, newLimit: remainingNew)
+        let isReady = isReady(comingUp, remainingNew)
         NavigationStack(path: $presenter.folderPath) {
             List {
                 if !allCards.isEmpty {
@@ -30,20 +31,26 @@ struct HomeView: View {
                         } label: {
                             TodaySummaryRow(
                                 cardsLeft: leftToday.count,
+                                isReady: isReady,
+                                answered: StudyQueue.answeredToday(context: context),
                                 upcoming: scheduler.upcomingToday,
                                 remindersEnabled: remindersEnabled && scheduler.canSchedule,
                                 isBlockedInSettings: remindersEnabled && scheduler.authorizationStatus == .denied,
                                 nextReminder: scheduler.nextReminderDate
                             )
                         }
-                        StudyButtonRow(
-                            isReady: isReady(comingUp, remainingNew), hasCardsLeftToday: !leftToday.isEmpty,
-                            readySummary: "Go through today's cards now"
-                        ) {
-                            presenter.session = .make(
-                                title: "All Topics", scope: .all, context: context,
-                                newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
-                            )
+                        // Only when there's something to study: the row above already says when more
+                        // comes, and "nothing to study" under "8 cards left" read as a contradiction.
+                        if isReady {
+                            StudyButtonRow(
+                                isReady: true, hasCardsLeftToday: !leftToday.isEmpty,
+                                readySummary: "Go through today's cards now"
+                            ) {
+                                presenter.session = .make(
+                                    title: "All Topics", scope: .all, context: context,
+                                    newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
+                                )
+                            }
                         }
                     }
                 }
@@ -60,7 +67,7 @@ struct HomeView: View {
                     }
                 }
                 if !topics.isEmpty {
-                    Section("Topics") {
+                    Section {
                         // Sorted like subfolders, so "ml" doesn't land after "OS".
                         ForEach(topics.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { topic in
                             NavigationLink(value: topic) {
@@ -70,6 +77,13 @@ struct HomeView: View {
                             .swipeActions {
                                 Button("Delete", systemImage: "trash", role: .destructive) { topicToDelete = topic }
                             }
+                        }
+                    } header: {
+                        HStack {
+                            Text("Topics")
+                            Spacer()
+                            Button("New Topic", systemImage: "folder.badge.plus") { isAddingTopic = true }
+                                .labelStyle(.iconOnly)
                         }
                     }
                 }
@@ -83,8 +97,10 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Settings", systemImage: "gearshape") { presenter.sheet = .settings }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New Topic", systemImage: "folder.badge.plus") { isAddingTopic = true }
+                if let folder = newCardFolder {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("New Card", systemImage: "plus") { presenter.sheet = .newCard(folder, picksFolder: true) }
+                    }
                 }
             }
             .folderNameAlert("New Topic", isPresented: $isAddingTopic) { name in
@@ -97,7 +113,7 @@ struct HomeView: View {
             Group {
                 switch sheet {
                 case .settings: SettingsView()
-                case .newCard(let folder): CardEditorView(folder: folder)
+                case .newCard(let folder, let picksFolder): CardEditorView(folder: folder, picksFolder: picksFolder)
                 case .editCard(let card): CardEditorView(card: card)
                 }
             }
@@ -108,6 +124,12 @@ struct HomeView: View {
         .task(id: router.pendingReminder) { openPendingReminder() }
         // Adding sample cards or deleting a folder changes what's due without closing a sheet.
         .onChange(of: allCards.count) { reschedule() }
+    }
+
+    /// Where a card written from Home goes unless you pick another folder: with the newest card, here
+    /// or on the Mac, which is most likely what you're learning now.
+    private var newCardFolder: Folder? {
+        allCards.max { $0.createdAt < $1.createdAt }?.folder ?? topics.first
     }
 
     private var emptyState: some View {

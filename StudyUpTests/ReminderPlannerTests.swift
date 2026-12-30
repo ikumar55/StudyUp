@@ -24,11 +24,12 @@ struct ReminderPlannerTests {
     }
 
     private func plan(
-        _ candidates: [Candidate], now: Date? = nil, settings: ReminderSettings? = nil, alreadySent: Int = 0
+        _ candidates: [Candidate], now: Date? = nil, settings: ReminderSettings? = nil, alreadySent: Int = 0,
+        planned: [Date] = []
     ) -> [ReminderPlanner.Reminder<Int>] {
         ReminderPlanner.planDay(
             candidates: candidates, dayStart: dayStart, now: now ?? dayStart, settings: settings ?? self.settings,
-            alreadySent: alreadySent, calendar: calendar
+            alreadySent: alreadySent, planned: planned, calendar: calendar
         )
     }
 
@@ -54,7 +55,20 @@ struct ReminderPlannerTests {
     @Test func fewCardsMeanFewerRemindersSpreadOut() {
         let plan = plan(readyCards(4))
         #expect(plan.map(\.cardIDs) == [[0, 1, 2], [3]])
-        #expect(plan.map(\.fireDate) == [at(12.75), at(18.75)])
+        #expect(plan.map(\.fireDate) == [at(9.75), at(15.75)])
+    }
+
+    /// A single notification used to land mid-afternoon.
+    @Test(arguments: 1...24)
+    func theFirstReminderIsAlwaysTheDaysFirstTime(cardCount: Int) {
+        #expect(plan(readyCards(cardCount)).first?.fireDate == at(9.75))
+        #expect(plan(readyCards(cardCount), now: at(12)).first?.fireDate == at(12.75))
+    }
+
+    @Test func aLightDaysCardsComeBackForTheirSameDayCheck() {
+        #expect(plan(readyCards(1)).map(\.fireDate) == [at(9.75)])
+        // Answered Right at 9:47, so it's due three hours later, with nothing else planned.
+        #expect(plan(readyCards(1, at: at(12.8)), now: at(9.8), alreadySent: 1).map(\.fireDate) == [at(14.25)])
     }
 
     @Test func partOfTheDayGoneMeansOnlyTheSlotsLeft() {
@@ -87,6 +101,40 @@ struct ReminderPlannerTests {
         let before = plan(readyCards(30)).dropFirst().map(\.fireDate)
         let after = plan(readyCards(30), now: at(10), alreadySent: 1).map(\.fireDate)
         #expect(after == Array(before))
+    }
+
+    /// The bug this guards against: on a light day, each time the app opened it spread the reminders over
+    /// the slots left, so the next one slid from 12:45 to 2:15, 3:45, 5:15…
+    @Test(arguments: [1, 2, 4, 6, 9])
+    func openingTheAppNeverPushesTheNextReminderLater(cardCount: Int) throws {
+        let cards = readyCards(cardCount)
+        var times = plan(cards).map(\.fireDate)
+        let first = try #require(times.first)
+        var now = dayStart
+        while now < first.addingTimeInterval(-5 * 60) {
+            now += 5 * 60
+            let replanned = plan(cards, now: now, planned: times).map(\.fireDate)
+            #expect(replanned == times)
+            times = replanned
+        }
+    }
+
+    @Test func fewerCardsDropTheLastRemindersAndKeepTheNext() {
+        let before = plan(readyCards(9)).map(\.fireDate)
+        #expect(plan(readyCards(4), now: at(9), planned: before).map(\.fireDate) == Array(before.prefix(2)))
+    }
+
+    @Test func moreCardsAddRemindersInTheWidestGaps() {
+        let plan = plan(readyCards(9), now: at(10), planned: [at(12.75), at(18.75)])
+        #expect(plan.map(\.fireDate) == [at(12.75), at(15.75), at(18.75)])
+    }
+
+    @Test func aPlannedTimeWithNothingReadyMovesToWhenACardIs() {
+        #expect(plan(readyCards(1, at: at(14)), now: at(11), planned: [at(12.75)]).map(\.fireDate) == [at(14.25)])
+    }
+
+    @Test func timesFromOtherSettingsAreIgnored() {
+        #expect(plan(readyCards(4), planned: [at(10), at(11)]).map(\.fireDate) == [at(9.75), at(15.75)])
     }
 
     @Test func afterActiveHoursMeansNoReminders() {
@@ -130,13 +178,13 @@ struct ReminderPlannerTests {
         #expect(ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: settings, calendar: calendar) == at(17.25))
     }
 
-    /// Spread evenly, the last of these would go out at 8:15 PM, leaving no notification for its check.
+    /// Spread evenly, the last of these would go out at 6:45 PM, leaving no notification for its check.
     @Test func newCardsAreSpreadOnlyAsLateAsTheirChecksAllow() {
         var single = settings
         single.cardsPerReminder = 1
         let plan = plan(readyCards(2) + newCards(3), settings: single)
         #expect(plan.map(\.cardIDs) == [[0], [1], [100], [101], [102]])
-        #expect(plan.map(\.fireDate) == [at(9.75), at(12.75), at(14.25), at(15.75), at(17.25)])
+        #expect(plan.map(\.fireDate) == [at(9.75), at(11.25), at(14.25), at(15.75), at(17.25)])
     }
 
     @Test func aNewCardTooLateForItsCheckWaitsForTomorrow() {

@@ -54,7 +54,7 @@ struct FolderView: View {
             }
             Section("Cards") {
                 if cards.isEmpty {
-                    Button("Add your first card", systemImage: "plus") { presenter.sheet = .newCard(folder) }
+                    Button(folder.subfolders.isEmpty ? "Add your first card" : "Add a card", systemImage: "plus") { presenter.sheet = .newCard(folder) }
                 } else {
                     ForEach(cards) { card in
                         Button { presenter.sheet = .editCard(card) } label: { CardRow(card: card) }
@@ -83,17 +83,16 @@ struct FolderView: View {
                     .opacity(isTitleScrolledAway ? 1 : 0)
                     .accessibilityHidden(!isTitleScrolledAway)
             }
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
-                    Button("New Card", systemImage: "rectangle.stack.badge.plus") { presenter.sheet = .newCard(folder) }
                     Button("New Subfolder", systemImage: "folder.badge.plus") { isAddingSubfolder = true }
-                    Divider()
                     Button("Rename Folder", systemImage: "pencil") { isRenaming = true }
                     Divider()
                     FolderModeButtons(folder: folder)
                 } label: {
-                    Label("Add", systemImage: "plus")
+                    Label("Folder Options", systemImage: "ellipsis")
                 }
+                Button("New Card", systemImage: "plus") { presenter.sheet = .newCard(folder) }
             }
         }
         .folderNameAlert("New Subfolder", isPresented: $isAddingSubfolder) { name in

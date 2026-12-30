@@ -1,6 +1,37 @@
 import SwiftData
 import SwiftUI
 
+extension Color {
+    /// The answer buttons' text colors, also used faintly behind it (`AnswerButtonStyle`). Darker than
+    /// the system ones in light mode and lighter in dark mode, so the small text is readable (4.5:1).
+    static let wrongAnswer = Color(light: (0.70, 0.13, 0.13), dark: (1.00, 0.50, 0.47))
+    static let rightAnswer = Color(light: (0.05, 0.40, 0.19), dark: (0.36, 0.82, 0.50))
+    static let easyAnswer = Color(light: (0.08, 0.34, 0.74), dark: (0.45, 0.70, 1.00))
+
+    init(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) {
+        self.init(uiColor: UIColor { traits in
+            let (red, green, blue) = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: red, green: green, blue: blue, alpha: 1)
+        })
+    }
+}
+
+/// Wrong, Right and Easy: a soft tint, so the card stands out rather than the buttons.
+struct AnswerButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var colorScheme
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        let tint = colorScheme == .dark ? 0.24 : 0.14
+        configuration.label
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 14)
+            .background(color.opacity(configuration.isPressed ? tint * 2 : tint), in: RoundedRectangle(cornerRadius: 18))
+            .contentShape(RoundedRectangle(cornerRadius: 18))
+    }
+}
+
 /// "Study now": go through the cards now instead of waiting for notifications. No count, since the
 /// "Today: N cards left" row (or a folder's badge) already gives one.
 struct StudyButtonRow: View {
@@ -13,23 +44,34 @@ struct StudyButtonRow: View {
     let readySummary: String
     let action: () -> Void
 
+    @ScaledMetric(relativeTo: .headline) private var iconWidth = 38
+
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.largeTitle)
-                    .foregroundStyle(isReady ? Color.accentColor : waiting ? .secondary : .green)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.headline)
-                    Text(summary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 4)
+        // Not a disabled button when nothing is ready: that would fade the text past reading.
+        if isReady {
+            Button(action: action) { content }
+        } else {
+            content.accessibilityElement(children: .combine)
         }
-        .disabled(!isReady)
+    }
+
+    private var content: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.largeTitle)
+                .foregroundStyle(isReady ? Color.accentColor : waiting ? .secondary : .green)
+                .frame(width: iconWidth)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(isReady ? Color.accentColor : .primary)
+                // A plain color: `.secondary` inside a button is a faint version of its blue.
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(Color(.secondaryLabel))
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     /// Nothing is ready, but notifications will still bring cards later today.
@@ -40,7 +82,7 @@ struct StudyButtonRow: View {
     }
 
     private var title: String {
-        isReady ? "Study now" : waiting ? "Nothing to study yet" : "All caught up"
+        isReady ? "Study now" : waiting ? "More later today" : "All caught up"
     }
 
     private var summary: String {
@@ -48,29 +90,43 @@ struct StudyButtonRow: View {
         case (true, true), (true, nil): readySummary
         // After the day's last notification: what's ready now would come in tomorrow's first.
         case (true, false): "Get ahead on tomorrow's cards"
-        case (false, true): "Cards you just answered come back later"
+        case (false, true): "These cards aren't ready yet"
         case (false, _): "Nothing to study right now"
         }
     }
 }
 
-/// "Today: 8 cards left" with when the next notification is. Opens today's schedule.
+/// "Today: 8 cards left" with what's done and when the next notification is, or "8 cards later today"
+/// when none can be studied yet. The ring fills as cards are answered. Opens today's schedule.
 struct TodaySummaryRow: View {
     let cardsLeft: Int
+    /// Whether any card can be studied right now (Home then has Study now under this row).
+    let isReady: Bool
+    /// Answers given today. A card that comes back counts again, so every answer moves the ring.
+    let answered: Int
     let upcoming: [PlannedReminder]
     let remindersEnabled: Bool
     /// Notification permission was turned off for StudyUp in iOS Settings.
     var isBlockedInSettings = false
     let nextReminder: Date?
+    @ScaledMetric(relativeTo: .headline) private var iconWidth = 38
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: cardsLeft == 0 ? "checkmark.circle.fill" : "calendar")
-                .font(.title2)
-                .foregroundStyle(cardsLeft == 0 ? Color.green : Color.accentColor)
-                .frame(width: 34)
+            Group {
+                if cardsLeft == 0 {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.largeTitle)
+                        .foregroundStyle(.green)
+                } else {
+                    ProgressRing(progress: Double(answered) / Double(answered + cardsLeft))
+                        .padding(4)
+                }
+            }
+            .frame(width: iconWidth)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(cardsLeft == 0 ? "All done for today" : "Today: \(cardsLeft) \(cardsLeft == 1 ? "card" : "cards") left")
+                Text(title)
                     .font(.headline)
                 Text(detail)
                     .font(.subheadline)
@@ -80,23 +136,47 @@ struct TodaySummaryRow: View {
         .padding(.vertical, 4)
     }
 
+    private var title: String {
+        if cardsLeft == 0 { return "All done for today" }
+        let cards = "\(cardsLeft) \(cardsLeft == 1 ? "card" : "cards")"
+        return isReady ? "Today: \(cards) left" : "\(cards) later today"
+    }
+
     private var detail: String {
         guard remindersEnabled else { return isBlockedInSettings ? "Notifications are off in iOS Settings" : "Notifications are off" }
         if let next = upcoming.first {
             // Reads on from the line above: "Today: 3 cards left / Over 2 notifications · next at 5:15 PM".
             let time = next.fireDate.formatted(date: .omitted, time: .shortened)
+            if answered > 0 { return "\(answered) done · next at \(time)" }
             return upcoming.count == 1 ? "Next notification at \(time)" : "Over \(upcoming.count) notifications · next at \(time)"
         }
         // What's left came in notifications you didn't answer.
         if cardsLeft > 0 { return "From earlier notifications" }
         if let nextReminder, !Calendar.current.isDateInToday(nextReminder) {
-            return "No more notifications today · next \(Calendar.current.isDateInTomorrow(nextReminder) ? "tomorrow" : nextReminder.formatted(.dateTime.weekday())) at \(nextReminder.formatted(date: .omitted, time: .shortened))"
+            return "\(answered > 0 ? "\(answered) done" : "No more notifications today") · next \(DueText.notificationTime(nextReminder))"
         }
-        return "No more notifications today"
+        return answered > 0 ? "\(answered) done" : "No more notifications today"
     }
 }
 
-/// A folder in a list. A focused folder shows a target icon and a paused one a pause icon; folders
+/// How much of today is done, as a ring that fills.
+private struct ProgressRing: View {
+    let progress: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color(.systemFill), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .animation(.easeOut(duration: 0.5), value: progress)
+    }
+}
+
+/// A folder in a list, in its topic's color. A focused folder shows a target icon and a paused one a pause icon; folders
 /// none of whose cards come up (paused, or out of focus) are dimmed.
 struct FolderRow: View {
     let folder: Folder
@@ -106,6 +186,7 @@ struct FolderRow: View {
 
     var body: some View {
         let isActive = modes.isActive(folder)
+        let color = folder.topicColor
         HStack {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
@@ -117,9 +198,9 @@ struct FolderRow: View {
                 }
             } icon: {
                 switch modes.mode(of: folder) {
-                case .focused: Image(systemName: "scope").foregroundStyle(Color.accentColor)
+                case .focused: Image(systemName: "scope").foregroundStyle(color.icon)
                 case .paused: Image(systemName: "pause.circle.fill").foregroundStyle(.secondary)
-                case .normal: Image(systemName: "folder.fill").foregroundStyle(isActive ? Color.accentColor : .secondary)
+                case .normal: Image(systemName: "folder.fill").foregroundStyle(isActive ? color.icon : .secondary)
                 }
             }
             Spacer()
@@ -128,8 +209,8 @@ struct FolderRow: View {
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.15), in: Capsule())
-                    .foregroundStyle(Color.accentColor)
+                    .background(color.icon.opacity(0.15), in: Capsule())
+                    .foregroundStyle(color.text)
             }
         }
     }

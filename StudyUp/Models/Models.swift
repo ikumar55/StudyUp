@@ -41,11 +41,19 @@ final class Folder {
         subfolders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// This folder and every folder beneath it, each followed by its own subfolders, as in a list.
+    var sortedFolders: [Folder] {
+        [self] + sortedSubfolders.flatMap(\.sortedFolders)
+    }
+
     /// "OS Fundamentals › Memory"
     var path: String {
         guard let parent else { return name }
         return "\(parent.path) › \(name)"
     }
+
+    /// How many folders this one is inside: 0 for a topic.
+    var depth: Int { parent.map { $0.depth + 1 } ?? 0 }
 
     func rename(to newName: String, now: Date = .now) {
         name = newName
@@ -112,6 +120,9 @@ final class Card {
         }
     }
 
+    /// Shared by cards made from the same cloze sentence (see `Cloze.siblingKey`).
+    var siblingKey: String? { Cloze.siblingKey(front: front, back: back) }
+
     func edit(front: String, back: String, now: Date = .now) {
         self.front = front
         self.back = back
@@ -131,14 +142,23 @@ final class Card {
         progressUpdatedAt = now
     }
 
+    /// Puts back the schedule from before an answer that was undone. The change counts as new
+    /// progress, so it also replaces the undone answer on the Mac if that already synced.
+    func restore(_ previous: CardSchedule, now: Date = .now) {
+        schedule = previous
+        progressUpdatedAt = now
+    }
+
     /// Applies a grade: advances the schedule and logs the review.
-    func record(_ rating: Rating, fsrs: FSRS, context: ModelContext, now: Date) {
+    @discardableResult
+    func record(_ rating: Rating, fsrs: FSRS, context: ModelContext, now: Date) -> ReviewLog {
         let stateBefore = state
         schedule = fsrs.review(schedule, rating: rating, now: now)
         progressUpdatedAt = now
         let log = ReviewLog(reviewedAt: now, rating: rating, stateBefore: stateBefore)
         context.insert(log)
         log.card = self
+        return log
     }
 }
 

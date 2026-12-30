@@ -44,11 +44,43 @@ enum StudyQueue {
             }
         }
         learning.sort { $0.due < $1.due }
-        review.sort { $0.due < $1.due }
+        review = siblingsLast(review.sorted { $0.due < $1.due })
         new.sort { $0.createdAt < $1.createdAt }
         let missedNew = new.filter { missed.contains(ObjectIdentifier($0)) }
-        let otherNew = new.filter { !missed.contains(ObjectIdentifier($0)) }
+        let otherNew = withoutSiblings(
+            new.filter { !missed.contains(ObjectIdentifier($0)) },
+            of: cards, alongside: missedNew, dayStart: calendar.startOfDay(for: now), calendar: calendar
+        )
         return learning + review + missedNew + otherNew.prefix(max(newLimit - missedNew.count, 0))
+    }
+
+    // MARK: Cards from the same cloze sentence
+    // One gives away another's answer, so they start on different days and stay apart after that.
+
+    /// New cards that can start on a day: one per cloze sentence, and none whose sentence already comes
+    /// up that day through another card.
+    private static func withoutSiblings(
+        _ new: [Card], of cards: [Card], alongside chosen: [Card], dayStart: Date, calendar: Calendar
+    ) -> [Card] {
+        guard new.contains(where: { $0.siblingKey != nil }) else { return new }
+        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart)!
+        var seen = Set(chosen.compactMap(\.siblingKey))
+        for card in cards where card.state != .new {
+            let answeredThatDay = card.lastReview.map { $0 >= dayStart && $0 < dayEnd } ?? false
+            if answeredThatDay || card.due < dayEnd, let key = card.siblingKey { seen.insert(key) }
+        }
+        return new.filter { card in card.siblingKey.map { seen.insert($0).inserted } ?? true }
+    }
+
+    /// Moves all but the first card of each cloze sentence to the end, so they aren't back to back.
+    private static func siblingsLast(_ cards: [Card]) -> [Card] {
+        var seen = Set<String>()
+        var first: [Card] = []
+        var rest: [Card] = []
+        for card in cards {
+            if let key = card.siblingKey, !seen.insert(key).inserted { rest.append(card) } else { first.append(card) }
+        }
+        return first + rest
     }
 
     /// Whether a card from a notification sent at `sentAt` is still waiting: not answered since, and
@@ -96,8 +128,8 @@ enum StudyQueue {
             }
         }
         learning.sort { $0.due < $1.due }
-        review.sort { $0.due < $1.due }
-        new.sort { $0.createdAt < $1.createdAt }
+        review = siblingsLast(review.sorted { $0.due < $1.due })
+        new = withoutSiblings(new.sorted { $0.createdAt < $1.createdAt }, of: cards, alongside: [], dayStart: dayStart, calendar: calendar)
         return learning.map { ($0, max($0.due, dayStart)) }
             + review.map { ($0, dayStart) }
             + new.prefix(max(newLimit, 0)).map { ($0, dayStart) }
@@ -111,6 +143,12 @@ enum StudyQueue {
             predicate: #Predicate { $0.stateBeforeRaw == newRaw && $0.reviewedAt >= startOfDay }
         )
         return (try? context.fetchCount(descriptor)) ?? 0
+    }
+
+    /// How many answers the user has given today, in the app or from notifications.
+    static func answeredToday(context: ModelContext, now: Date = .now, calendar: Calendar = .current) -> Int {
+        let startOfDay = calendar.startOfDay(for: now)
+        return (try? context.fetchCount(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= startOfDay }))) ?? 0
     }
 
     static func remainingNewCards(dailyLimit: Int, context: ModelContext, now: Date = .now) -> Int {

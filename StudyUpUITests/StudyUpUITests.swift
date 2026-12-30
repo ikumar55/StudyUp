@@ -162,6 +162,36 @@ final class StudyUpUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Quick Review"].waitForExistence(timeout: 5))
     }
 
+    /// Once every ready card is answered, Home doesn't offer Study now, or say there's nothing to study
+    /// under a count of cards still to come.
+    @MainActor
+    func testHomeDoesNotContradictItselfWhenNothingIsReady() throws {
+        let app = XCUIApplication()
+        launch(app)
+        app.buttons["Add Sample Cards"].tap()
+        let studyNow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Study now'")).firstMatch
+        XCTAssertTrue(studyNow.waitForExistence(timeout: 5))
+        studyNow.tap()
+        let show = app.buttons["Show Answer"]
+        let right = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Right'")).firstMatch
+        while show.waitForExistence(timeout: 2) {
+            show.tap()
+            XCTAssertTrue(right.waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 0.4)  // Taps right after the answer appears are ignored.
+            right.tap()
+        }
+        XCTAssertTrue(app.staticTexts["Done for now"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 0.4)
+        app.buttons["Done"].tap()
+
+        // Late in the evening the same-day checks fall on tomorrow, so nothing is left today.
+        let today = app.buttons.matching(NSPredicate(format: "label CONTAINS 'later today' OR label CONTAINS 'All done for today'")).firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertFalse(studyNow.exists)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Nothing to study'")).firstMatch.exists)
+        attachScreenshot("23-home-nothing-ready", app)
+    }
+
     /// The sample library: OS Fundamentals has 5 cards, ML Foundations 2.
     @MainActor
     func testFocusAndPauseFromALongPress() throws {
@@ -217,6 +247,63 @@ final class StudyUpUITests: XCTestCase {
         app.descendants(matching: .any)["folderPath"].buttons["OS Fundamentals"].tap()
         XCTAssertTrue(app.navigationBars["OS Fundamentals"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Memory"].exists)
+    }
+
+    /// The answer buttons appear where Show Answer was, so a double tap must not answer the card unread.
+    @MainActor
+    func testDoubleTapOnlyRevealsAndUndoBringsACardBack() throws {
+        let app = XCUIApplication()
+        launch(app)
+        app.buttons["Add Sample Cards"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Study now'")).firstMatch.tap()
+        let first = app.staticTexts["What is the difference between a process and a thread?"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Undo Last Answer"].exists)
+
+        app.buttons["Show Answer"].doubleTap()
+        let wrong = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Wrong'")).firstMatch
+        XCTAssertTrue(wrong.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.exists)
+        XCTAssertFalse(app.buttons["Undo Last Answer"].exists)
+
+        wrong.tap()
+        XCTAssertTrue(app.buttons["Show Answer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5))
+        attachScreenshot("23-after-answer", app)
+
+        app.buttons["Undo Last Answer"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(wrong.exists)
+        XCTAssertFalse(app.buttons["Undo Last Answer"].exists)
+        attachScreenshot("24-undone", app)
+    }
+
+    @MainActor
+    func testNewCardFromHomeGoesInThePickedFolder() throws {
+        let app = XCUIApplication()
+        launch(app)
+        app.buttons["Add Sample Cards"].tap()
+        XCTAssertTrue(app.buttons["New Card"].waitForExistence(timeout: 5))
+        app.buttons["New Card"].tap()
+        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Folder'")).firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        attachScreenshot("25-new-card-from-home", app)
+        folder.tap()
+        let memory = app.buttons["OS Fundamentals › Memory"]
+        XCTAssertTrue(memory.waitForExistence(timeout: 5))
+        attachScreenshot("26-folder-picker", app)
+        memory.tap()
+
+        let question = app.textFields.firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        question.tap()
+        question.typeText("What is {{thrashing}}?")
+        app.buttons["Add"].tap()
+
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OS Fundamentals'")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Memory'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'What is […]?'")).firstMatch.waitForExistence(timeout: 5))
+        attachScreenshot("27-folder-with-new-card", app)
     }
 
     @MainActor

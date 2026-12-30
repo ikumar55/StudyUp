@@ -165,7 +165,8 @@ final class ReminderScheduler {
             }
             let reminders = ReminderPlanner.planDay(
                 candidates: candidates, dayStart: dayStart, now: now, settings: settings,
-                alreadySent: dayStart == today ? sentToday.count : 0, calendar: calendar
+                alreadySent: dayStart == today ? sentToday.count : 0,
+                planned: dayStart == today ? scheduled.map(\.fireDate) : [], calendar: calendar
             )
             for reminder in reminders {
                 let cards = reminder.cardIDs.map { ordered[$0].card }

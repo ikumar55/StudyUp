@@ -9,8 +9,9 @@ struct CardEditorView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(Presenter.self) private var presenter
-    private let folder: Folder?
     private let card: Card?
+    private let picksFolder: Bool
+    @State private var folder: Folder?
 
     @State private var front: EditableText
     @State private var back: EditableText
@@ -20,16 +21,19 @@ struct CardEditorView: View {
     @State private var cardToDelete: Card?
     @FocusState private var focusedField: Field?
 
-    init(folder: Folder) {
-        self.folder = folder
+    /// - Parameter picksFolder: Shows which folder the card goes in, with a way to change it.
+    init(folder: Folder, picksFolder: Bool = false) {
         self.card = nil
+        self.picksFolder = picksFolder
+        _folder = State(initialValue: folder)
         _front = State(initialValue: EditableText(""))
         _back = State(initialValue: EditableText(""))
     }
 
     init(card: Card) {
-        self.folder = card.folder
         self.card = card
+        self.picksFolder = false
+        _folder = State(initialValue: card.folder)
         _front = State(initialValue: EditableText(card.front))
         _back = State(initialValue: EditableText(card.back))
     }
@@ -54,6 +58,15 @@ struct CardEditorView: View {
                     Section {
                         Label("Your notification's cards open when you're done with this one.", systemImage: "bell")
                             .foregroundStyle(.secondary)
+                    }
+                }
+                if picksFolder {
+                    Section {
+                        NavigationLink {
+                            FolderPicker(selection: $folder)
+                        } label: {
+                            FolderChoiceRow(folder: folder)
+                        }
                     }
                 }
                 Section {
@@ -91,6 +104,7 @@ struct CardEditorView: View {
                             Button("Reset Progress", systemImage: "arrow.counterclockwise", role: .destructive) {
                                 isConfirmingReset = true
                             }
+                            .tint(.red)
                         }
                     } header: {
                         Text("Progress")
