@@ -9,6 +9,8 @@ nonisolated enum ReminderPlanner {
         var availableAt: Date
         /// The latest reminder the card may go in, if any (a new card needs room for its same-day check).
         var latestAt: Date? = nil
+        /// Answered Wrong, so it was promised for the next reminder: new cards never go ahead of it.
+        var isPromisedNext = false
 
         func fits(_ slot: Date) -> Bool {
             availableAt <= slot && latestAt.map { slot <= $0 } ?? true
@@ -70,7 +72,11 @@ nonisolated enum ReminderPlanner {
         let needed = (candidates.count + settings.cardsPerReminder - 1) / settings.cardsPerReminder
         let count = min(slots.count, settings.maxPerDay - alreadySent, needed)
         guard count > 0 else { return [] }
-        let targets = targets(count: count, slots: slots, planned: planned)
+        // New cards come back for a check hours later, so places are kept for those at the end of the day:
+        // the cards known now go in the earlier ones.
+        let places = candidates.count + candidates.count { $0.latestAt != nil }
+        let spread = min(slots.count, settings.maxPerDay - alreadySent, (places + settings.cardsPerReminder - 1) / settings.cardsPerReminder)
+        let targets = targets(count: count, of: spread, slots: slots, planned: planned)
 
         var used = Set<ID>()
         var reminders: [Reminder<ID>] = []
@@ -91,10 +97,19 @@ nonisolated enum ReminderPlanner {
             guard target < slots.count,
                   let slot = (target..<slots.count).first(where: { slot in unused.contains { $0.fits(slots[slot]) } })
             else { break }
-            let cardIDs = unused
-                .filter { $0.fits(slots[slot]) }
-                .prefix(settings.cardsPerReminder)
-                .map(\.id)
+            // Study order, except that new cards go first when the reminders after this one couldn't carry
+            // them all in time. A check can come a bit later; a new card would have to wait for tomorrow.
+            // Cards answered Wrong still go before those: their button said "next notification".
+            let fitting = unused.filter { $0.fits(slots[slot]) }
+            let urgent = fitting.filter { $0.latestAt != nil }
+            let laterInTime = targets[(index + 1)...].count { target in
+                target > slot && urgent.contains { $0.fits(slots[target]) }
+            }
+            let mustGoNow = urgent.prefix(max(urgent.count - laterInTime * settings.cardsPerReminder, 0))
+            let promised = fitting.filter(\.isPromisedNext)
+            let others = fitting.filter { card in !card.isPromisedNext && !mustGoNow.contains { $0.id == card.id } }
+            let chosen = Set((promised + mustGoNow + others).prefix(settings.cardsPerReminder).map(\.id))
+            let cardIDs = fitting.map(\.id).filter(chosen.contains)
             used.formUnion(cardIDs)
             reminders.append(Reminder(fireDate: slots[slot], cardIDs: cardIDs))
             nextSlot = slot + 1
@@ -102,14 +117,14 @@ nonisolated enum ReminderPlanner {
         return reminders
     }
 
-    /// Which of `slots` to aim for, in order. Without an earlier plan: the first one, so a day with only a
-    /// few cards starts in the morning and leaves time for same-day checks, then the rest spread evenly.
+    /// Which of `slots` to aim for, in order. Without an earlier plan: the first `count` of `spread` times
+    /// spread evenly from the first slot, so a day with only a few cards starts in the morning.
     /// With one: the same times, dropping the last ones if fewer are needed, and adding any extra ones in
     /// the widest gaps.
-    private static func targets(count: Int, slots: [Date], planned: [Date]) -> [Int] {
+    private static func targets(count: Int, of spread: Int, slots: [Date], planned: [Date]) -> [Int] {
         var chosen = Array(slots.indices.filter { planned.contains(slots[$0]) }.prefix(count))
         guard !chosen.isEmpty else {
-            return (0..<count).map { $0 * slots.count / count }
+            return (0..<count).map { $0 * slots.count / max(spread, count) }
         }
         while chosen.count < count {
             let gap = { (slot: Int) in chosen.map { abs($0 - slot) }.min() ?? 0 }

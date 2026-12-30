@@ -204,7 +204,12 @@ struct StudySessionView: View {
 
     private func saveAndReplan() {
         try? context.save()
-        // So a reminder planned for this card doesn't go off while you're still studying.
-        ReminderScheduler.shared.rescheduleSoon(context: context)
+        // So a reminder planned for this card doesn't go off while you're still studying. Right away after
+        // the last card, since the "Done for now" screen says when the next one is.
+        if session.current == nil {
+            ReminderScheduler.shared.reschedule(context: context)
+        } else {
+            ReminderScheduler.shared.rescheduleSoon(context: context)
+        }
     }
 }

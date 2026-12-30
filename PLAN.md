@@ -208,6 +208,16 @@ From a full review of the app on the simulator.
 - [x] **A color for each topic** (`TopicColor`), picked automatically from its id: its folders and badges, the folder picker, and the folder name over a question. The rest of Home is unchanged (see "your day as dots" under To consider for the other option)
 - [x] **Home no longer contradicts itself.** "Today: 8 cards left" sat above "Nothing to study yet". When nothing can be studied yet there's now one row, "8 cards later today · 10 done · next at 2:15 PM"; Study now shows only when it has cards. In a folder the waiting row reads "More later today · These cards aren't ready yet"
 
+### Phase 3.19: A day that adds up (2026-12-30)
+From real use on the iPhone (10 a day, 1 card each, 26 cards, only 3 came up), replayed on a copy of the phone's data.
+- [x] **Today shows what you studied in the app**, not only notifications: "3:13 PM · 3 cards done", which opens the list (`StudiedSession`, answers less than 30 minutes apart count as one sitting)
+- [x] **Answering a card no longer brings in another.** Each answer freed a notification, and the replan gave it to one more new card, so "2 cards later today" stayed at 2. The day's number of new cards is now decided once (`NewCardDay`) and only changes with the settings or the number of cards
+- [x] **A card being learned can't be answered again minutes later.** Study These Now let a card just answered Right count as its same-day check and go days away. It's offered only once due (`StudyQueue.canStudyEarly`); before that its stop says when it comes back
+- [x] **New cards start on time.** Checks of the morning's new cards took the places of the later ones, which then missed the cutoff: 4 planned, 2 started, 6 of 10 notifications used. The planner now keeps places for those checks (`planDay`). Replayed over 10 days: all 23 new cards started instead of 17, 9 or 10 notifications a day
+- [x] **A card you got Wrong always goes before new cards** (`isPromisedNext`), since its button says "next notification"
+- [x] **Learn new cards:** when nothing is due, Study now becomes "Learn new cards · Start a few more today" (5 at a time, up to New cards per day). Their checks can spill into tomorrow morning
+- [x] "Done for now" shows the right next notification immediately, instead of the old time for a few seconds
+
 ### Phase 4: Nice to have
 - [x] App icon (2026-10-26): two stacked cards with a rising line, matching the web editor's favicon; light, dark and tinted versions. Drawn by `scripts/make-app-icon.swift`
 - [ ] Home-screen widget showing the next due card
@@ -223,7 +233,7 @@ Ideas from the 2026-10-26 research (code review of both apps, plus spaced-repeti
 **Scheduling**
 - **Upgrade to FSRS-6, together with optimizing weights** (S + M). Two more weights: a trainable forgetting curve, and same-day reviews that help less once a card is well known. Its benchmark gains (log loss 0.46 → 0.38 with same-day reviews) come mostly from weights fitted to your own history; with default weights it mostly changes the day-gaps (4 → 14 → 44, Easy's 16) rather than clearly improving them. So do it with the optimizer below, after a few hundred reviews. Decided 2026-10-26 to keep FSRS-5 until then. The official [swift-fsrs](https://github.com/open-spaced-repetition/swift-fsrs) can check our numbers. FSRS-7 (two memory traces, built for same-day reviews) exists but isn't in a stable release yet.
 - **Load balancing** (S–M). Fuzz (Phase 3.10) already spreads cards across nearby days; load balancing would pick the least busy day within the fuzz range, as Anki does since 24.11. It needs every card's due date when computing button labels (in sessions and when planning notifications), so it's more code. Worth it if some days feel crowded.
-- **Keep Going past today's new cards** (S). Now that new cards are limited to what fits in reminders (Phase 3.9), a session's Keep Going could offer a few extra new cards on days you want to study more. Their same-day checks would then compete for reminder slots.
+- ~~Keep Going past today's new cards~~: built 2026-12-30 (Phase 3.19) as Learn new cards.
 - ~~Keep cloze siblings apart~~: built 2026-12-30 (Phase 3.18), without a `noteID`.
 - **Cards that keep failing** (S). After ~6–8 lapses, stop putting the card in reminders and list it as "Cards to rewrite" in the web editor. `lapses` already syncs.
 - **Optimize FSRS weights on the Mac** (M; Phase 4 item). The Mac already has every review log. `@open-spaced-repetition/binding` runs the official optimizer in Node; send the weights to the phone as a synced record. Re-run when the review count doubles; no button.

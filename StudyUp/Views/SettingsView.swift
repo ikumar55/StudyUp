@@ -51,7 +51,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Studying")
                 } footer: {
-                    Text("The most never-seen cards to start each day. Only as many start as your notifications have room for; the rest wait for another day. Reviews of cards you've already seen are never capped.")
+                    Text("The most never-seen cards to start each day. Notifications start as many as they have room for, and each one takes two places, since it comes back the same day. Learn new cards on Home starts more. Reviews of cards you've already seen are never capped.")
                 }
                 Section {
                     VStack(alignment: .leading) {

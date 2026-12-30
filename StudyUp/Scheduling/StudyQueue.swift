@@ -83,6 +83,28 @@ enum StudyQueue {
         return first + rest
     }
 
+    /// Whether answering a card now is worth anything, for studying a notification's cards before it goes
+    /// out. A card being learned has to wait: Right a minute after the last answer would count as its
+    /// same-day check and send it days away.
+    static func canStudyEarly(_ card: Card, now: Date = .now) -> Bool {
+        switch card.state {
+        case .learning, .relearning: card.due <= now
+        case .new, .review: true
+        }
+    }
+
+    /// Whether a card's last answer was Wrong, which said it comes back in the next notification.
+    static func isPromisedNext(_ card: Card) -> Bool {
+        card.state == .relearning || (card.state == .learning && card.step == 0)
+    }
+
+    /// New cards past what today's notifications have room for, up to the daily setting, for when you
+    /// want to study more. Only for a session: notifications never add these.
+    static func extraNewCards(from cards: [Card], dailyLimit: Int, context: ModelContext, now: Date = .now) -> [Card] {
+        build(from: cards, newLimit: remainingNewCards(dailyLimit: dailyLimit, context: context, now: now), now: now)
+            .filter { $0.state == .new }
+    }
+
     /// Whether a card from a notification sent at `sentAt` is still waiting: not answered since, and
     /// still something to study today.
     static func isUnanswered(_ card: Card, sentAt: Date, now: Date = .now, calendar: Calendar = .current) -> Bool {
@@ -158,7 +180,8 @@ enum StudyQueue {
     /// New cards to bring in on a day: up to `remaining` (what's left of the daily setting), but only
     /// as many as that day's remaining reminders can carry after the cards already due. Each new card
     /// takes two places, since it comes back for a check a few hours after it's first seen, and must
-    /// start early enough for that check to come before the day's last reminder. The rest wait for a
+    /// start early enough for that check to come before the day's last reminder. Cards already due can go
+    /// after them, except those answered Wrong (see `ReminderPlanner.planDay`). The rest wait for a
     /// day with room. With reminders off there's no reminder limit.
     static func newCardsThatFit(
         remaining: Int, cards: [Card], dayStart: Date, now: Date, settings: ReminderSettings,
@@ -171,8 +194,9 @@ enum StudyQueue {
             until: ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: settings, calendar: calendar) ?? dayStart,
             calendar: calendar
         )
-        let alreadyDue = reminderCandidates(from: cards, dayStart: dayStart, newLimit: 0, calendar: calendar).count
-        return min(remaining, max(capacity - alreadyDue, 0) / 2, max(startCapacity - alreadyDue, 0))
+        let alreadyDue = reminderCandidates(from: cards, dayStart: dayStart, newLimit: 0, calendar: calendar).map(\.card)
+        let promised = alreadyDue.count { isPromisedNext($0) }
+        return min(remaining, max(capacity - alreadyDue.count, 0) / 2, max(startCapacity - promised, 0))
     }
 
     /// The cards still to come today, which Home's "Today: N cards left" and the folder badges count.
@@ -196,10 +220,44 @@ enum StudyQueue {
         let scheduler = ReminderScheduler.shared
         // Without permission to send reminders, they can't limit anything.
         guard scheduler.canSchedule else { return remaining }
-        return newCardsThatFit(
-            remaining: remaining, cards: comingUp(context: context),
-            dayStart: Calendar.current.startOfDay(for: now), now: now, settings: ReminderSettings.load(),
+        let cards = comingUp(context: context)
+        let settings = ReminderSettings.load()
+        let dayStart = Calendar.current.startOfDay(for: now)
+        let fit = newCardsThatFit(
+            remaining: remaining, cards: cards, dayStart: dayStart, now: now, settings: settings,
             alreadySent: scheduler.sentToday.count
         )
+        return NewCardDay.current(
+            scheduler.newCardDay, dayStart: dayStart,
+            basis: NewCardDay.basis(settings: settings, dailyLimit: dailyLimit, cardCount: cards.count),
+            started: newCardsStudiedToday(context: context, now: now), fit: fit
+        ).limit(fit: fit, started: newCardsStudiedToday(context: context, now: now))
+    }
+}
+
+/// How many new cards today has in all, decided by the day's first plan. Without this, each answer freed
+/// a notification and the next plan gave it to another new card: "2 cards later today" stayed at 2
+/// however many you did. Decided again only when the settings or the number of cards change.
+nonisolated struct NewCardDay: Codable, Equatable {
+    var dayStart: Date
+    /// What the number was worked out from (settings and card count).
+    var basis: String
+    /// Today's new cards, including those already started.
+    var total: Int
+
+    static func basis(settings: ReminderSettings, dailyLimit: Int, cardCount: Int) -> String {
+        [settings.startMinute, settings.endMinute, settings.maxPerDay, settings.cardsPerReminder, dailyLimit, cardCount]
+            .map(String.init).joined(separator: "-")
+    }
+
+    /// The earlier decision if it still holds, or a new one.
+    static func current(_ earlier: NewCardDay?, dayStart: Date, basis: String, started: Int, fit: Int) -> NewCardDay {
+        if let earlier, earlier.dayStart == dayStart, earlier.basis == basis { return earlier }
+        return NewCardDay(dayStart: dayStart, basis: basis, total: started + fit)
+    }
+
+    /// New cards still to start today: what's left of the day's total, if there's still room.
+    func limit(fit: Int, started: Int) -> Int {
+        min(fit, max(total - started, 0))
     }
 }

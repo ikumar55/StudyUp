@@ -23,19 +23,27 @@ struct FolderView: View {
             Section { FolderHeader(folder: folder) }
                 .listSectionSpacing(20)
             if !folder.allCards.isEmpty {
+                let isReady = !StudyQueue.build(
+                    from: folder.allCards, newLimit: remainingNew, missed: StudyQueue.missedToday(from: folder.allCards)
+                ).isEmpty
                 Section {
                     StudyButtonRow(
-                        isReady: !StudyQueue.build(
-                            from: folder.allCards, newLimit: remainingNew, missed: StudyQueue.missedToday(from: folder.allCards)
-                        ).isEmpty,
+                        isReady: isReady,
                         hasCardsLeftToday: FolderModes.shared.isActive(folder)
                             ? folder.allCards.contains { leftToday.contains(ObjectIdentifier($0)) } : nil,
-                        readySummary: "Go through this folder's cards now"
+                        readySummary: "Go through this folder's cards now",
+                        hasExtraNewCards: !isReady
+                            && !StudyQueue.extraNewCards(from: folder.allCards, dailyLimit: newCardsPerDay, context: context).isEmpty
                     ) {
-                        presenter.session = .make(
-                            title: folder.name, scope: .folder(folder), context: context,
-                            newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
-                        )
+                        presenter.session = isReady
+                            ? .make(
+                                title: folder.name, scope: .folder(folder), context: context,
+                                newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
+                            )
+                            : .makeExtra(
+                                title: folder.name, scope: .folder(folder), context: context,
+                                newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
+                            )
                     }
                 }
             }

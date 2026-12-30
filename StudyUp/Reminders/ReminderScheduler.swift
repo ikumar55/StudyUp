@@ -35,17 +35,21 @@ final class ReminderScheduler {
     var sentSoFarToday: [PlannedReminder] {
         sentToday + scheduled.filter { $0.fireDate <= .now && Calendar.current.isDateInToday($0.fireDate) }
     }
+    /// Today's number of new cards, as decided by the day's first plan.
+    private(set) var newCardDay: NewCardDay?
     private let defaults = UserDefaults.standard
     private enum Key {
         static let scheduled = "reminders.scheduled"
         /// Before 2026-10-26 only today's planned reminders were kept, under this key.
         static let upcomingToday = "reminders.upcomingToday"
         static let sentToday = "reminders.sentToday"
+        static let newCardDay = "reminders.newCardDay"
     }
 
     init() {
         scheduled = load(defaults.object(forKey: Key.scheduled) == nil ? Key.upcomingToday : Key.scheduled)
         sentToday = load(Key.sentToday)
+        newCardDay = defaults.data(forKey: Key.newCardDay).flatMap { try? JSONDecoder().decode(NewCardDay.self, from: $0) }
         recordSentReminders(now: .now)
     }
 
@@ -145,12 +149,24 @@ final class ReminderScheduler {
             let dayStart = calendar.date(byAdding: .day, value: offset, to: today)!
             let isToday = offset == 0
             // Only as many new cards as the day's reminders have room for; the rest wait.
-            let newLimit = StudyQueue.newCardsThatFit(
+            let fit = StudyQueue.newCardsThatFit(
                 remaining: isToday ? StudyQueue.remainingNewCards(dailyLimit: newCardsPerDay, context: context, now: now) : newCardsPerDay,
                 cards: cards, dayStart: dayStart, now: now, settings: settings,
                 alreadySent: isToday ? sentToday.count : 0, calendar: calendar
             )
-            return (dayStart, newLimit)
+            guard isToday else { return (dayStart, fit) }
+            // Today's number stays as first decided, so answering a card doesn't bring in another.
+            let started = StudyQueue.newCardsStudiedToday(context: context, now: now)
+            let decided = NewCardDay.current(
+                newCardDay, dayStart: dayStart,
+                basis: NewCardDay.basis(settings: settings, dailyLimit: newCardsPerDay, cardCount: cards.count),
+                started: started, fit: fit
+            )
+            if decided != newCardDay {
+                newCardDay = decided
+                defaults.set(try? JSONEncoder().encode(decided), forKey: Key.newCardDay)
+            }
+            return (dayStart, decided.limit(fit: fit, started: started))
         }
 
         var planned: [(request: UNNotificationRequest, reminder: PlannedReminder)] = []
@@ -160,7 +176,8 @@ final class ReminderScheduler {
             let candidates = ordered.indices.map {
                 ReminderPlanner.Candidate(
                     id: $0, availableAt: ordered[$0].availableAt,
-                    latestAt: ordered[$0].card.state == .new ? latestNewCardStart : nil
+                    latestAt: ordered[$0].card.state == .new ? latestNewCardStart : nil,
+                    isPromisedNext: StudyQueue.isPromisedNext(ordered[$0].card)
                 )
             }
             let reminders = ReminderPlanner.planDay(

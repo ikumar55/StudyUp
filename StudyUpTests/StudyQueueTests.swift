@@ -284,4 +284,57 @@ struct StudyQueueTests {
         }
         #expect(StudyQueue.build(from: cloze + [other], newLimit: 0, now: now).map { $0 === other } == [false, true, false])
     }
+
+    // MARK: Today's number of new cards
+
+    /// The bug this guards against: doing one of "2 cards later today" freed a notification, and the next
+    /// plan gave it to another new card, so it still said 2.
+    @Test func answeringCardsDoesntBringInMoreNewOnes() {
+        let first = NewCardDay.current(nil, dayStart: now, basis: "a", started: 0, fit: 1)
+        #expect(first.limit(fit: 1, started: 0) == 1)
+        let later = NewCardDay.current(first, dayStart: now, basis: "a", started: 0, fit: 3)
+        #expect(later.limit(fit: 3, started: 0) == 1, "more room, same number")
+        #expect(later.limit(fit: 3, started: 1) == 0, "it's been started")
+        #expect(later.limit(fit: 0, started: 0) == 0, "no room left")
+    }
+
+    @Test func newCardsAreDecidedAgainForANewDayOrOtherSettings() {
+        let first = NewCardDay.current(nil, dayStart: now, basis: "a", started: 0, fit: 1)
+        #expect(NewCardDay.current(first, dayStart: now, basis: "b", started: 1, fit: 3).total == 4)
+        #expect(NewCardDay.current(first, dayStart: now.addingTimeInterval(86_400), basis: "a", started: 0, fit: 5).total == 5)
+    }
+
+    @Test func extraNewCardsGoUpToTheDailySetting() {
+        let cards = (0..<8).map { makeCard("new \($0)") } + [makeCard("review", state: .review)]
+        #expect(StudyQueue.extraNewCards(from: cards, dailyLimit: 5, context: context, now: now).count == 5)
+        cards[0].record(.good, fsrs: FSRS(), context: context, now: now)
+        #expect(StudyQueue.extraNewCards(from: cards, dailyLimit: 5, context: context, now: now).count == 4)
+    }
+
+    /// Right again a minute after the last answer used to count as the same-day check.
+    @Test func aCardBeingLearnedCantBeStudiedBeforeItsDue() {
+        let card = makeCard("new")
+        #expect(StudyQueue.canStudyEarly(card, now: now))
+        card.record(.good, fsrs: FSRS(), context: context, now: now)
+        #expect(!StudyQueue.canStudyEarly(card, now: now.addingTimeInterval(60)))
+        #expect(StudyQueue.canStudyEarly(card, now: now.addingTimeInterval(3.1 * 3600)))
+        #expect(StudyQueue.canStudyEarly(makeCard("review", state: .review, due: now.addingTimeInterval(3600)), now: now))
+    }
+
+    // MARK: What was studied in the app, on the Today screen
+
+    @Test func studyingIsGroupedIntoStretchesWithoutNotificationAnswers() {
+        let cards = (0..<4).map { makeCard("card \($0)") }
+        let log = { (card: Card, minutes: Double) in
+            let log = ReviewLog(reviewedAt: self.now.addingTimeInterval(minutes * 60), rating: .good, stateBefore: .new)
+            self.context.insert(log)
+            log.card = card
+            return log
+        }
+        let logs = [log(cards[1], 5), log(cards[0], 0), log(cards[0], 6), log(cards[2], 90), log(cards[3], 91)]
+        let sent = [PlannedReminder(fireDate: now.addingTimeInterval(85 * 60), cardIDs: [cards[3].syncID!])]
+        let sessions = StudiedSession.sessions(from: logs, sent: sent)
+        #expect(sessions.map { $0.cards.map(\.front) } == [["card 0", "card 1"], ["card 2"]])
+        #expect(sessions.map(\.start) == [now, now.addingTimeInterval(90 * 60)])
+    }
 }

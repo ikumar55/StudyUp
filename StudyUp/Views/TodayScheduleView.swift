@@ -1,10 +1,11 @@
 import SwiftData
 import SwiftUI
 
-/// Today's reminders as a timeline: the ones already sent, where the day is now, and the ones still to
-/// come (with their cards). A sent one is checked off once its cards are answered; until then it says how
+/// Today as a timeline: the reminders already sent and what you studied in the app, where the day is now,
+/// and the reminders still to come (with their cards). A sent one is checked off once its cards are answered; until then it says how
 /// many wait, and they can be studied.
 struct TodayScheduleView: View {
+    @Environment(\.modelContext) private var context
     @Query private var allCards: [Card]
     @AppStorage(StudySettings.remindersEnabledKey) private var remindersEnabled = StudySettings.defaultRemindersEnabled
     private let scheduler = ReminderScheduler.shared
@@ -13,20 +14,30 @@ struct TodayScheduleView: View {
         // So "Now" moves past a notification that goes out while this is open.
         TimelineView(.everyMinute) { _ in
             let cardsByID = Dictionary(allCards.compactMap { card in card.syncID.map { ($0, card) } }, uniquingKeysWith: { first, _ in first })
-            let sent = scheduler.sentSoFarToday
+            let past = past()
             let upcoming = scheduler.upcomingToday
             List {
                 Section {
-                    ForEach(sent) { reminder in
-                        row(reminder, cardsByID, isSent: true, isFirst: reminder.id == sent.first?.id)
+                    ForEach(past) { stop in
+                        switch stop {
+                        case .sent(let reminder):
+                            row(reminder, cardsByID, isSent: true, isFirst: stop.id == past.first?.id)
+                        case .studied(let session):
+                            NavigationLink {
+                                StudiedCardsView(session: session)
+                            } label: {
+                                StudiedRow(session: session, isFirst: stop.id == past.first?.id)
+                            }
+                            .timelineRow()
+                        }
                     }
-                    if !sent.isEmpty {
+                    if !past.isEmpty {
                         NowRow(isLast: upcoming.isEmpty)
                     }
                     ForEach(upcoming) { reminder in
                         row(
                             reminder, cardsByID, isSent: false,
-                            isFirst: sent.isEmpty && reminder.id == upcoming.first?.id, isLast: reminder.id == upcoming.last?.id
+                            isFirst: past.isEmpty && reminder.id == upcoming.first?.id, isLast: reminder.id == upcoming.last?.id
                         )
                     }
                     if upcoming.isEmpty {
@@ -42,6 +53,34 @@ struct TodayScheduleView: View {
             .environment(\.defaultMinListRowHeight, 0)
         }
         .navigationTitle("Today")
+    }
+
+    /// What's behind the day's "Now", in order.
+    private enum PastStop: Identifiable {
+        case sent(PlannedReminder)
+        case studied(StudiedSession)
+
+        var date: Date {
+            switch self {
+            case .sent(let reminder): reminder.fireDate
+            case .studied(let session): session.start
+            }
+        }
+
+        var id: String {
+            switch self {
+            case .sent: "sent-\(date.timeIntervalSince1970)"
+            case .studied: "studied-\(date.timeIntervalSince1970)"
+            }
+        }
+    }
+
+    private func past() -> [PastStop] {
+        let sent = scheduler.sentSoFarToday
+        let dayStart = Calendar.current.startOfDay(for: .now)
+        let logs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= dayStart }))) ?? []
+        let studied = StudiedSession.sessions(from: logs, sent: sent)
+        return (sent.map(PastStop.sent) + studied.map(PastStop.studied)).sorted { $0.date < $1.date }
     }
 
     private func row(
@@ -134,11 +173,7 @@ private struct ReminderRow: View {
             timeColor: isSent ? .secondary : .primary, isFirst: isFirst, isLast: isLast
         ) {
             if isDone {
-                Image(systemName: "checkmark")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.rightAnswer)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.rightAnswer.opacity(0.16), in: Circle())
+                DoneMark()
             } else {
                 Circle()
                     .strokeBorder(Color.accentColor, lineWidth: 2.5)
@@ -149,12 +184,7 @@ private struct ReminderRow: View {
             Text(title(waiting: waiting, isDone: isDone))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isDone ? Color.secondary : .primary)
-            if !isDone, !cards.isEmpty {
-                Text(cards.map { CardPreview.title($0) }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
+            CardTitles(cards: cards, lineLimit: isDone ? 1 : 2)
         }
     }
 
@@ -162,6 +192,49 @@ private struct ReminderRow: View {
         let count = waiting > 0 ? waiting : reminder.cardIDs.count
         let cards = "\(count) \(count == 1 ? "card" : "cards")"
         return isDone ? "\(cards) done" : isSent ? "\(cards) waiting" : cards
+    }
+}
+
+/// Cards studied in the app, without a notification.
+private struct StudiedRow: View {
+    let session: StudiedSession
+    let isFirst: Bool
+
+    var body: some View {
+        TimelineStop(
+            time: session.start.formatted(date: .omitted, time: .shortened), timeColor: .secondary, isFirst: isFirst
+        ) {
+            DoneMark()
+        } content: {
+            Text("\(session.cards.count) \(session.cards.count == 1 ? "card" : "cards") done")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            CardTitles(cards: session.cards, lineLimit: 1)
+        }
+    }
+}
+
+private struct DoneMark: View {
+    var body: some View {
+        Image(systemName: "checkmark")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Color.rightAnswer)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.rightAnswer.opacity(0.16), in: Circle())
+    }
+}
+
+private struct CardTitles: View {
+    let cards: [Card]
+    let lineLimit: Int
+
+    var body: some View {
+        if !cards.isEmpty {
+            Text(cards.map { CardPreview.title($0) }.joined(separator: " · "))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(lineLimit)
+        }
     }
 }
 
@@ -200,10 +273,16 @@ private struct ReminderCardsView: View {
     @AppStorage(StudySettings.desiredRetentionKey) private var desiredRetention = StudySettings.defaultDesiredRetention
 
     var body: some View {
-        let toStudy = isSent ? unanswered(cards, sentAt: reminder.fireDate) : cards
+        let toStudy = (isSent ? unanswered(cards, sentAt: reminder.fireDate) : cards).filter { StudyQueue.canStudyEarly($0) }
+        let time = reminder.fireDate.formatted(date: .omitted, time: .shortened)
         List {
             // Above the cards, so a long list doesn't push it off the screen.
-            if !(isSent && toStudy.isEmpty) {
+            if toStudy.isEmpty, !isSent, !cards.isEmpty {
+                Section {
+                    Text("You just studied \(cards.count == 1 ? "this" : "these"). Coming back at \(time) is what makes \(cards.count == 1 ? "it" : "them") stick.")
+                        .foregroundStyle(.secondary)
+                }
+            } else if !toStudy.isEmpty {
                 Section {
                     Button("Study These Now", systemImage: "play.fill") {
                         presenter.present(.make(
@@ -211,26 +290,48 @@ private struct ReminderCardsView: View {
                             newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
                         ))
                     }
-                    .disabled(toStudy.isEmpty)
                 }
             }
-            Section {
-                ForEach(cards) { card in
-                    VStack(alignment: .leading, spacing: 4) {
-                        CardRow(card: card)
-                        if let path = card.folder?.path {
-                            Text(path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+            CardsSection(cards: cards, footer: "\(isSent ? "Sent at" : "Planned for") \(time).")
+        }
+        .navigationTitle(time)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The cards from one stretch of studying in the app.
+private struct StudiedCardsView: View {
+    let session: StudiedSession
+
+    var body: some View {
+        let time = session.start.formatted(date: .omitted, time: .shortened)
+        List {
+            CardsSection(cards: session.cards, footer: "Studied in the app at \(time).")
+        }
+        .navigationTitle(time)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct CardsSection: View {
+    let cards: [Card]
+    let footer: String
+
+    var body: some View {
+        Section {
+            ForEach(cards) { card in
+                VStack(alignment: .leading, spacing: 4) {
+                    CardRow(card: card)
+                    if let path = card.folder?.path {
+                        Text(path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
-            } footer: {
-                Text("\(isSent ? "Sent at" : "Planned for") \(reminder.fireDate.formatted(date: .omitted, time: .shortened)).")
             }
+        } footer: {
+            Text(footer)
         }
-        .navigationTitle(reminder.fireDate.formatted(date: .omitted, time: .shortened))
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

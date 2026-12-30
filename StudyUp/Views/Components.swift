@@ -42,13 +42,15 @@ struct StudyButtonRow: View {
     let hasCardsLeftToday: Bool?
     /// What studying covers, e.g. "Go through today's cards now".
     let readySummary: String
+    /// Nothing is due, but there are new cards to start: the row offers those instead.
+    var hasExtraNewCards = false
     let action: () -> Void
 
     @ScaledMetric(relativeTo: .headline) private var iconWidth = 38
 
     var body: some View {
         // Not a disabled button when nothing is ready: that would fade the text past reading.
-        if isReady {
+        if isReady || learnsMore {
             Button(action: action) { content }
         } else {
             content.accessibilityElement(children: .combine)
@@ -59,12 +61,12 @@ struct StudyButtonRow: View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.largeTitle)
-                .foregroundStyle(isReady ? Color.accentColor : waiting ? .secondary : .green)
+                .foregroundStyle(isReady || learnsMore ? Color.accentColor : waiting ? .secondary : .green)
                 .frame(width: iconWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.headline)
-                    .foregroundStyle(isReady ? Color.accentColor : .primary)
+                    .foregroundStyle(isReady || learnsMore ? Color.accentColor : .primary)
                 // A plain color: `.secondary` inside a button is a faint version of its blue.
                 Text(summary)
                     .font(.subheadline)
@@ -77,16 +79,19 @@ struct StudyButtonRow: View {
     /// Nothing is ready, but notifications will still bring cards later today.
     private var waiting: Bool { !isReady && hasCardsLeftToday == true }
 
+    private var learnsMore: Bool { !isReady && hasExtraNewCards }
+
     private var icon: String {
-        isReady ? "play.circle.fill" : waiting ? "clock.fill" : "checkmark.circle.fill"
+        isReady ? "play.circle.fill" : learnsMore ? "plus.circle.fill" : waiting ? "clock.fill" : "checkmark.circle.fill"
     }
 
     private var title: String {
-        isReady ? "Study now" : waiting ? "More later today" : "All caught up"
+        isReady ? "Study now" : learnsMore ? "Learn new cards" : waiting ? "More later today" : "All caught up"
     }
 
     private var summary: String {
-        switch (isReady, hasCardsLeftToday) {
+        if learnsMore { return "Start a few more today" }
+        return switch (isReady, hasCardsLeftToday) {
         case (true, true), (true, nil): readySummary
         // After the day's last notification: what's ready now would come in tomorrow's first.
         case (true, false): "Get ahead on tomorrow's cards"

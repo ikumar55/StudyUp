@@ -178,17 +178,55 @@ struct ReminderPlannerTests {
         #expect(ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: settings, calendar: calendar) == at(17.25))
     }
 
-    /// Spread evenly, the last of these would go out at 6:45 PM, leaving no notification for its check.
+    /// The later notifications are kept for the new cards' checks.
     @Test func newCardsAreSpreadOnlyAsLateAsTheirChecksAllow() {
         var single = settings
         single.cardsPerReminder = 1
         let plan = plan(readyCards(2) + newCards(3), settings: single)
         #expect(plan.map(\.cardIDs) == [[0], [1], [100], [101], [102]])
-        #expect(plan.map(\.fireDate) == [at(9.75), at(11.25), at(14.25), at(15.75), at(17.25)])
+        #expect(plan.map(\.fireDate) == [at(9.75), at(11.25), at(12.75), at(14.25), at(15.75)])
     }
 
     @Test func aNewCardTooLateForItsCheckWaitsForTomorrow() {
         #expect(plan(newCards(1), now: at(17.5)).isEmpty)
         #expect(plan(readyCards(1) + newCards(1), now: at(17.5)).map(\.cardIDs) == [[0]])
+    }
+
+    /// The bug this guards against (10 a day, 1 card each): the morning planned 4 new cards, but the first
+    /// ones' checks took the later notifications and pushed the others past the cutoff, so 2 a day started.
+    /// Its button said "next notification", even when new cards are running out of time to start.
+    @Test func aCardAnsweredWrongGoesBeforeNewCards() {
+        var ten = settings
+        ten.maxPerDay = 10
+        ten.cardsPerReminder = 1
+        // 3:28 PM: only 3:36 and 4:48 are early enough for new cards to start.
+        let latest = ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: ten, calendar: calendar)
+        let new = (100..<102).map { Candidate(id: $0, availableAt: dayStart, latestAt: latest) }
+        let wrong = Candidate(id: 1, availableAt: at(15.5), isPromisedNext: true)
+        #expect(plan([wrong] + new, now: at(15.47), settings: ten).first?.cardIDs == [1])
+        let check = Candidate(id: 2, availableAt: at(15.5))
+        #expect(plan([check] + new, now: at(15.47), settings: ten).first?.cardIDs == [100], "a same-day check can wait")
+    }
+
+    @Test func everyPlannedNewCardStartsEvenAsChecksComeBack() {
+        var ten = settings
+        ten.maxPerDay = 10
+        ten.cardsPerReminder = 1
+        let latest = ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: ten, calendar: calendar)
+        var cards = readyCards(1) + (100..<104).map { Candidate(id: $0, availableAt: dayStart, latestAt: latest) }
+        var planned: [Date] = [], sent: [Int] = [], now = dayStart
+        while true {
+            let plan = plan(cards, now: now, settings: ten, alreadySent: sent.count, planned: planned)
+            guard let next = plan.first else { break }
+            planned = plan.map(\.fireDate)
+            let id = next.cardIDs[0]
+            now = next.fireDate.addingTimeInterval(5 * 60)
+            cards.removeAll { $0.id == id }
+            // Answered Right: it's back in three hours the first time, and done the second.
+            if !sent.contains(id) { cards.insert(Candidate(id: id, availableAt: now.addingTimeInterval(3 * 3600)), at: 0) }
+            sent.append(id)
+        }
+        #expect(Set(sent).isSuperset(of: 100..<104))
+        #expect(sent.count == 10)
     }
 }

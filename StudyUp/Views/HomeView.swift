@@ -39,17 +39,24 @@ struct HomeView: View {
                                 nextReminder: scheduler.nextReminderDate
                             )
                         }
+                        let hasExtra = !isReady
+                            && !StudyQueue.extraNewCards(from: comingUp, dailyLimit: newCardsPerDay, context: context).isEmpty
                         // Only when there's something to study: the row above already says when more
                         // comes, and "nothing to study" under "8 cards left" read as a contradiction.
-                        if isReady {
+                        if isReady || hasExtra {
                             StudyButtonRow(
-                                isReady: true, hasCardsLeftToday: !leftToday.isEmpty,
-                                readySummary: "Go through today's cards now"
+                                isReady: isReady, hasCardsLeftToday: !leftToday.isEmpty,
+                                readySummary: "Go through today's cards now", hasExtraNewCards: hasExtra
                             ) {
-                                presenter.session = .make(
-                                    title: "All Topics", scope: .all, context: context,
-                                    newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
-                                )
+                                presenter.session = isReady
+                                    ? .make(
+                                        title: "All Topics", scope: .all, context: context,
+                                        newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
+                                    )
+                                    : .makeExtra(
+                                        title: "New Cards", scope: .all, context: context,
+                                        newCardsPerDay: newCardsPerDay, desiredRetention: desiredRetention
+                                    )
                             }
                         }
                     }
@@ -171,7 +178,7 @@ struct HomeView: View {
         let remainingNew = StudyQueue.newCardsForToday(dailyLimit: newCardsPerDay, context: context)
         let stillDue = Set(dueToday(remainingNew).map(ObjectIdentifier.init))
         let byID = Dictionary(allCards.compactMap { card in card.syncID.map { ($0, card) } }, uniquingKeysWith: { first, _ in first })
-        let planned = tap.cardIDs.compactMap { byID[$0] }.filter { stillDue.contains(ObjectIdentifier($0)) }
+        let planned = tap.cardIDs.compactMap { byID[$0] }.filter { stillDue.contains(ObjectIdentifier($0)) && StudyQueue.canStudyEarly($0) }
         if !planned.isEmpty {
             presenter.present(.make(
                 title: "Quick Review", cards: planned, context: context,

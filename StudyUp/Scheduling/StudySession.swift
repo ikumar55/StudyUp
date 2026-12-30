@@ -63,6 +63,19 @@ final class StudySession: Identifiable {
         return StudySession(title: title, cards: Array(queue.prefix(limit)), fsrs: fsrs, refill: buildQueue)
     }
 
+    /// New cards past today's planned ones, a few at a time (`StudyQueue.extraNewCards`).
+    static func makeExtra(
+        title: String, scope: StudyScope, context: ModelContext, newCardsPerDay: Int, desiredRetention: Double
+    ) -> StudySession {
+        let buildQueue = {
+            StudyQueue.extraNewCards(from: StudyQueue.cards(in: scope, context: context), dailyLimit: newCardsPerDay, context: context)
+        }
+        return StudySession(
+            title: title, cards: Array(buildQueue().prefix(5)), fsrs: StudySettings.fsrs(desiredRetention: desiredRetention),
+            refill: buildQueue
+        )
+    }
+
     /// A session over specific cards (e.g. a reminder's), offering everything else that's due after.
     static func make(
         title: String, cards: [Card], context: ModelContext, newCardsPerDay: Int, desiredRetention: Double

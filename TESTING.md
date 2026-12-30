@@ -235,8 +235,19 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 | [ ] | New Card → folder row: topics are groups with their folders indented; one tap picks a folder and goes back | |
 | [ ] | The answer screen shows the question and answer on a card, with soft red, green and blue buttons; easy to read in light and dark mode, indoors and outside | |
 | [ ] | A card with code or an image: the code box stands out from the card, and swiping across the image scrolls instead of opening it | |
-| [ ] | When nothing is ready, Home has one row, "N cards later today"; Study now comes back when cards are ready | |
+| [ ] | When nothing is ready, Home's top row says "N cards later today" (with Learn new cards under it if there are new ones to start); Study now comes back when cards are ready | |
 | [ ] | A folder whose cards aren't ready says "More later today" | |
+
+## Phase 3.19: A day that adds up
+
+| ✓ | Test | Notes |
+|---|---|---|
+| [ ] | Study a few cards in the app: Today shows "N cards done" at that time, and tapping it lists them | |
+| [ ] | Answer a card Right or Easy: the cards coming later today are the same ones as before, with no new one added | |
+| [ ] | Answer a new card Right, then open its stop on Today: it says when it comes back, with no Study These Now | |
+| [ ] | Answer a card Wrong: it's in the next notification, ahead of any new cards | |
+| [ ] | With 1 card per notification, 10 a day: a full day uses 9 or 10 notifications and starts 2 to 4 new cards | |
+| [ ] | Nothing ready but new cards left: Home and the folder show Learn new cards. It gives 5, and Keep Going gives more | |
 
 ## App icon
 
@@ -263,4 +274,5 @@ Real use is what settles these defaults. The app's defaults are up to 8 reminder
 |---|---|---|
 | 2026-10-26 | Evening Home read "Today: 3 cards left" with "No more notifications today · next tomorrow at 9:45". The 3 cards came due at 8:58–8:59 PM, after the last notification (8:15 PM), so they were really tomorrow's | Fixed 2026-10-27 (Phase 3.12) |
 | 2026-10-27 | Notifications show the blank default icon instead of the app icon | Build number raised 1 → 2 so iOS refreshes its icon cache; if it persists after ⌘R, restart the iPhone |
+| 2026-12-30 | Only 3 of 26 cards came up; Today didn't show cards already done; doing one of "2 cards later today" added another at 4:48 PM | Fixed 2026-12-30 (Phase 3.19) |
 | | | |
