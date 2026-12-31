@@ -229,4 +229,37 @@ struct ReminderPlannerTests {
         #expect(Set(sent).isSuperset(of: 100..<104))
         #expect(sent.count == 10)
     }
+
+    /// 10 a day, 1 card each, 1 card due and 4 new ones: the day shows every notification, with each new
+    /// card in two, and stays the same as the cards are answered Right.
+    @Test func expectedDayIncludesChecksAndHoldsAsYouAnswer() {
+        var ten = settings
+        ten.maxPerDay = 10
+        ten.cardsPerReminder = 1
+        let latest = ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: ten, calendar: calendar)
+        var cards = readyCards(1) + (100..<104).map { Candidate(id: $0, availableAt: dayStart, latestAt: latest, comesBack: true) }
+        let expected = { (cards: [Candidate], now: Date, sent: Int, planned: [Date]) in
+            ReminderPlanner.expectedDay(
+                candidates: cards, dayStart: dayStart, now: now, settings: ten,
+                alreadySent: sent, planned: planned, calendar: calendar
+            )
+        }
+        let morning = expected(cards, dayStart, 0, [])
+        #expect(morning.flatMap(\.cardIDs).sorted() == [0, 100, 100, 101, 101, 102, 102, 103, 103])
+        #expect(morning.flatMap(\.returning).sorted() == [100, 101, 102, 103])
+
+        var planned: [Date] = []
+        for (index, reminder) in morning.enumerated() {
+            let now = index == 0 ? dayStart : morning[index - 1].fireDate.addingTimeInterval(5 * 60)
+            let rest = expected(cards, now, index, planned)
+            #expect(rest.map(\.cardIDs) == morning[index...].map(\.cardIDs))
+            #expect(rest.map(\.fireDate) == morning[index...].map(\.fireDate))
+            planned = plan(cards, now: now, settings: ten, alreadySent: index, planned: planned).map(\.fireDate)
+            let card = cards.remove(at: cards.firstIndex { $0.id == reminder.cardIDs[0] }!)
+            if card.comesBack {
+                let due = reminder.fireDate.addingTimeInterval(5 * 60 + 3 * 3600)
+                cards.insert(Candidate(id: card.id, availableAt: due, isLearning: true), at: cards.count { $0.isLearning })
+            }
+        }
+    }
 }

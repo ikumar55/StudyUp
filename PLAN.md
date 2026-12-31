@@ -222,7 +222,12 @@ From real use on the iPhone (10 a day, 1 card each, 26 cards, only 3 came up), r
 - [x] **A warning before the app expires:** "StudyUp stops opening tomorrow", the morning of the day before (`Notice.expiry`). The date comes from the signing profile inside the app (`AppExpiry`). Normal notifications stop once it has expired, since their answer buttons can't work then
 - [x] **Once a day after 6 quiet days:** if the app isn't opened and nothing is answered for 6 days, one notification a day says "Your cards are waiting", for about a month, instead of silence. Opening the app or answering brings the usual ones back. After the app expires it says to reinstall
 - [x] **Hold a notification: question first, then Show Answer.** The answer and Wrong/Right/Easy used to appear at once, before you could try to remember. The button is handled inside the content extension, which then swaps in the grade buttons
-- [x] **Home's "N done" counts each card once**, like the Today screen. It counted every answer ("8 done" over "5 cards done")
+- [x] **Home's "N done" matches the Today screen.** It counted every answer ("8 done" over "5 cards done")
+
+### Phase 3.21: Today shows the whole day (2026-12-30)
+- [x] **Every notification of the day is on Today from the morning**, including the ones that bring a new card back for its same-day check ("Again: …"). Before, those only appeared once the card was answered, so a 10-notification day looked like 5
+- [x] **"Today: N cards left" counts those too**, so each Right answer takes one off (a Wrong one comes back, so it doesn't). "N done" adds up the Today screen's stops the same way: a card and its check count as two
+- [x] The day is worked out by going through it, answering Right each time (`ReminderPlanner.expectedDay`), so it stays the same as you go. Checks are still only scheduled once the card is answered
 
 ### Phase 4: Nice to have
 - [x] App icon (2026-10-26): two stacked cards with a rising line, matching the web editor's favicon; light, dark and tinted versions. Drawn by `scripts/make-app-icon.swift`

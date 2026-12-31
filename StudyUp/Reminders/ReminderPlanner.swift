@@ -11,6 +11,10 @@ nonisolated enum ReminderPlanner {
         var latestAt: Date? = nil
         /// Answered Wrong, so it was promised for the next reminder: new cards never go ahead of it.
         var isPromisedNext = false
+        /// Being learned, which puts it ahead of reviews and new cards in study order.
+        var isLearning = false
+        /// Answered Right, it comes back the same day for a check (a new card, or one last answered Wrong).
+        var comesBack = false
 
         func fits(_ slot: Date) -> Bool {
             availableAt <= slot && latestAt.map { slot <= $0 } ?? true
@@ -21,6 +25,8 @@ nonisolated enum ReminderPlanner {
         var fireDate: Date
         /// Cards this reminder covers; the first one is shown in the notification.
         var cardIDs: [ID]
+        /// Those that would be here for their same-day check, after an earlier reminder (`expectedDay` only).
+        var returning: Set<ID> = []
     }
 
     /// Reminders won't be scheduled sooner than this after planning.
@@ -115,6 +121,40 @@ nonisolated enum ReminderPlanner {
             nextSlot = slot + 1
         }
         return reminders
+    }
+
+    /// How long after a reminder its card is taken to be answered, when working out the day ahead.
+    static let typicalAnswerDelay: TimeInterval = 10 * 60
+
+    /// The whole day as it should go: `planDay`'s reminders, plus the ones that will bring new cards back
+    /// for their same-day check. Those can't be scheduled until the card is answered. Goes through the day
+    /// one reminder at a time, answering Right and planning again just as the app does, so what's shown
+    /// stays the same as you go. Takes the same arguments as `planDay`.
+    static func expectedDay<ID>(
+        candidates: [Candidate<ID>], dayStart: Date, now: Date, settings: ReminderSettings,
+        alreadySent: Int = 0, planned: [Date] = [], calendar: Calendar = .current
+    ) -> [Reminder<ID>] {
+        var cards = candidates, now = now, planned = planned
+        var returned = Set<ID>()
+        var day: [Reminder<ID>] = []
+        while true {
+            let plan = planDay(
+                candidates: cards, dayStart: dayStart, now: now, settings: settings,
+                alreadySent: alreadySent + day.count, planned: planned, calendar: calendar
+            )
+            guard var next = plan.first else { return day }
+            planned = plan.map(\.fireDate)
+            next.returning = returned.intersection(next.cardIDs)
+            day.append(next)
+            now = next.fireDate
+            for id in next.cardIDs {
+                guard let index = cards.firstIndex(where: { $0.id == id }) else { continue }
+                guard cards.remove(at: index).comesBack else { continue }
+                returned.insert(id)
+                let due = next.fireDate.addingTimeInterval(typicalAnswerDelay + newCardCheckDelay)
+                cards.insert(Candidate(id: id, availableAt: due, isLearning: true), at: cards.count { $0.isLearning })
+            }
+        }
     }
 
     /// Which of `slots` to aim for, in order. Without an earlier plan: the first `count` of `spread` times

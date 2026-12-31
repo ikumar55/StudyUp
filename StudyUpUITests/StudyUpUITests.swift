@@ -150,8 +150,9 @@ final class StudyUpUITests: XCTestCase {
         app.buttons["Add Sample Cards"].tap()
         allowNotificationsIfAsked(app, springboard)
 
-        let today = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today: 7 cards left'")).firstMatch
-        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        // At least the 7 sample cards: new ones that come back later today count twice.
+        XCTAssertNotNil(waitForCardsLeft(app) { $0 >= 7 })
+        let today = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today: '")).firstMatch
         attachScreenshot("15-home-today", app)
         today.tap()
         XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
@@ -198,6 +199,17 @@ final class StudyUpUITests: XCTestCase {
         attachScreenshot("23-home-nothing-ready", app)
     }
 
+    /// The number in Home's "Today: N cards left" once it meets `condition`, or nil if it doesn't in time.
+    @MainActor
+    private func waitForCardsLeft(_ app: XCUIApplication, _ condition: (Int) -> Bool) -> Int? {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today: '")).firstMatch
+        for _ in 0..<20 {
+            if row.exists, let count = row.label.split(separator: " ").dropFirst().first.flatMap({ Int($0) }), condition(count) { return count }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return nil
+    }
+
     /// The sample library: OS Fundamentals has 5 cards, ML Foundations 2.
     @MainActor
     func testFocusAndPauseFromALongPress() throws {
@@ -206,25 +218,22 @@ final class StudyUpUITests: XCTestCase {
         launch(app)
         app.buttons["Add Sample Cards"].tap()
         allowNotificationsIfAsked(app, springboard)
-        let todayRow = { (count: Int) in
-            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Today: \(count) cards left'")).firstMatch
-        }
-        XCTAssertTrue(todayRow(7).waitForExistence(timeout: 5))
+        let all = try XCTUnwrap(waitForCardsLeft(app) { $0 >= 7 })
         let os = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'OS Fundamentals'")).firstMatch
         let ml = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'ML Foundations'")).firstMatch
 
         os.press(forDuration: 1.0)
         app.buttons["Focus"].tap()
-        XCTAssertTrue(todayRow(5).waitForExistence(timeout: 5))
+        XCTAssertNotNil(waitForCardsLeft(app) { $0 >= 5 && $0 < all })
         attachScreenshot("18-focused", app)
 
         os.press(forDuration: 1.0)
         app.buttons["Stop Focusing"].tap()
-        XCTAssertTrue(todayRow(7).waitForExistence(timeout: 5))
+        XCTAssertNotNil(waitForCardsLeft(app) { $0 == all })
 
         ml.press(forDuration: 1.0)
         app.buttons["Pause"].tap()
-        XCTAssertTrue(todayRow(5).waitForExistence(timeout: 5))
+        XCTAssertNotNil(waitForCardsLeft(app) { $0 >= 5 && $0 < all })
         attachScreenshot("19-paused", app)
 
         // A paused folder can still be studied on purpose.

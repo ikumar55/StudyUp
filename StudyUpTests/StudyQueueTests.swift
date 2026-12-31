@@ -96,14 +96,21 @@ struct StudyQueueTests {
         #expect(StudyQueue.remainingNewCards(dailyLimit: 10, context: context, now: now) == 9)
     }
 
-    /// Home's "N done" matches the Today screen, which lists each card once.
-    @Test func doneTodayCountsEachCardOnce() {
-        let card = makeCard("answered twice")
-        let other = makeCard("answered once")
-        card.record(.again, fsrs: FSRS(), context: context, now: now)
-        card.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(1200))
+    /// Home's "N done" adds up to the Today screen's stops.
+    @Test func doneTodayCountsACardOncePerStop() {
+        let card = makeCard("new")
+        let other = makeCard("studied in the app")
+        // Answered twice in one stretch: one stop, two cards.
+        other.record(.again, fsrs: FSRS(), context: context, now: now)
         other.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(1200))
-        #expect(StudyQueue.answeredToday(context: context, now: now.addingTimeInterval(1300)) == 2)
+        #expect(StudyQueue.doneToday(context: context, sent: [], now: now.addingTimeInterval(1300)) == 1)
+        // From a notification, then from the one for its check.
+        let first = PlannedReminder(fireDate: now.addingTimeInterval(2000), cardIDs: [card.syncID!])
+        let check = PlannedReminder(fireDate: now.addingTimeInterval(14_000), cardIDs: [card.syncID!])
+        card.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(2100))
+        #expect(StudyQueue.doneToday(context: context, sent: [first, check], now: now.addingTimeInterval(14_100)) == 2)
+        card.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(14_100))
+        #expect(StudyQueue.doneToday(context: context, sent: [first, check], now: now.addingTimeInterval(14_200)) == 3)
     }
 
     // MARK: New cards that fit in reminders

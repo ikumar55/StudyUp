@@ -30,9 +30,9 @@ struct HomeView: View {
                             TodayScheduleView()
                         } label: {
                             TodaySummaryRow(
-                                cardsLeft: leftToday.count,
+                                cardsLeft: StudyQueue.count(leftToday, in: comingUp),
                                 isReady: isReady,
-                                answered: StudyQueue.answeredToday(context: context),
+                                answered: StudyQueue.doneToday(context: context),
                                 upcoming: scheduler.upcomingToday,
                                 remindersEnabled: remindersEnabled && scheduler.canSchedule,
                                 isBlockedInSettings: remindersEnabled && scheduler.authorizationStatus == .denied,
@@ -78,7 +78,7 @@ struct HomeView: View {
                         // Sorted like subfolders, so "ml" doesn't land after "OS".
                         ForEach(topics.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { topic in
                             NavigationLink(value: topic) {
-                                FolderRow(folder: topic, dueCount: topic.allCards.count { leftToday.contains(ObjectIdentifier($0)) })
+                                FolderRow(folder: topic, dueCount: StudyQueue.count(leftToday, in: topic.allCards))
                             }
                             .contextMenu { FolderModeButtons(folder: topic) }
                             .swipeActions {

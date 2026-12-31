@@ -8,6 +8,8 @@ import UserNotifications
 nonisolated struct PlannedReminder: Codable, Equatable, Identifiable, Sendable {
     var fireDate: Date
     var cardIDs: [UUID]
+    /// Those expected back for a same-day check, once an earlier reminder's card is answered.
+    var returning: [UUID]?
     var id: Date { fireDate }
 }
 
@@ -22,14 +24,17 @@ final class ReminderScheduler {
     /// Every pending planned reminder, on any day. Kept so that reminders which go off while the
     /// app isn't running still count as sent.
     private var scheduled: [PlannedReminder] = []
+    /// Today as it should go, including the reminders that bring new cards back for their check, which
+    /// are only scheduled once the card is answered (`ReminderPlanner.expectedDay`).
+    private var expected: [PlannedReminder] = []
     /// Today's reminders that have already gone out.
     private(set) var sentToday: [PlannedReminder] = []
 
     /// Times that have passed are left out even before the next replan moves them to `sentToday`.
     var nextReminderDate: Date? { scheduled.first { $0.fireDate > .now }?.fireDate }
-    /// Today's reminders still to come, as currently planned.
+    /// Today's reminders still to come, as the day should go.
     var upcomingToday: [PlannedReminder] {
-        scheduled.filter { $0.fireDate > .now && Calendar.current.isDateInToday($0.fireDate) }
+        expected.filter { $0.fireDate > .now && Calendar.current.isDateInToday($0.fireDate) }
     }
     /// Today's reminders that have gone out, including any since the last replan.
     var sentSoFarToday: [PlannedReminder] {
@@ -40,6 +45,7 @@ final class ReminderScheduler {
     private let defaults = UserDefaults.standard
     private enum Key {
         static let scheduled = "reminders.scheduled"
+        static let expected = "reminders.expected"
         /// Before 2026-10-26 only today's planned reminders were kept, under this key.
         static let upcomingToday = "reminders.upcomingToday"
         static let sentToday = "reminders.sentToday"
@@ -48,6 +54,7 @@ final class ReminderScheduler {
 
     init() {
         scheduled = load(defaults.object(forKey: Key.scheduled) == nil ? Key.upcomingToday : Key.scheduled)
+        expected = defaults.object(forKey: Key.expected) == nil ? scheduled : load(Key.expected)
         sentToday = load(Key.sentToday)
         newCardDay = defaults.data(forKey: Key.newCardDay).flatMap { try? JSONDecoder().decode(NewCardDay.self, from: $0) }
         recordSentReminders(now: .now)
@@ -101,12 +108,14 @@ final class ReminderScheduler {
             recordSentReminders(now: now)
             guard canSchedule else {
                 setScheduled([])
+                setExpected([])
                 return
             }
             for request in planned.requests {
                 try? await center.add(request)
             }
             setScheduled(planned.reminders)
+            setExpected(planned.expected)
         }
         pendingUpdate = update
         return update
@@ -145,6 +154,8 @@ final class ReminderScheduler {
     private struct Plan {
         var requests: [UNNotificationRequest] = []
         var reminders: [PlannedReminder] = []
+        /// Today only.
+        var expected: [PlannedReminder] = []
     }
 
     /// Normal days first, then one notification a day (`Notice.waiting`) for as long as there's room.
@@ -173,13 +184,14 @@ final class ReminderScheduler {
             let left = Self.pendingBudget - Self.waitingReserve - plan.reminders.count
             let room = offset < 2 ? left : left / (Notice.normalDays - offset)
             var day = planDay(dayStart, isToday: offset == 0, cards: cards, newCardsPerDay: newCardsPerDay, settings: settings, context: context, now: now)
-            if day.count > room {
+            if offset == 0 { plan.expected = day.expected.filter { reminder in expiry.map { reminder.fireDate < $0 } ?? true } }
+            if day.reminders.count > room {
                 var fewer = settings
                 fewer.maxPerDay = room
                 day = planDay(dayStart, isToday: offset == 0, cards: cards, newCardsPerDay: newCardsPerDay, settings: fewer, context: context, now: now)
             }
             // The answer buttons don't work once the install has run out.
-            for (fireDate, cards) in day where expiry.map({ fireDate < $0 }) ?? true {
+            for (fireDate, cards) in day.reminders where expiry.map({ fireDate < $0 }) ?? true {
                 let cardIDs = cards.compactMap(\.syncID)
                 // Unique per fire time, so a new plan never replaces a reminder already showing.
                 plan.requests.append(UNNotificationRequest(
@@ -196,11 +208,11 @@ final class ReminderScheduler {
         return plan
     }
 
-    /// One day's reminders and the cards in each.
+    /// One day's reminders and the cards in each, and for today how the whole day should go.
     private func planDay(
         _ dayStart: Date, isToday: Bool, cards: [Card], newCardsPerDay: Int, settings: ReminderSettings,
         context: ModelContext, now: Date
-    ) -> [(fireDate: Date, cards: [Card])] {
+    ) -> (reminders: [(fireDate: Date, cards: [Card])], expected: [PlannedReminder]) {
         let calendar = Calendar.current
         // Only as many new cards as the day's reminders have room for; the rest wait.
         var newLimit = StudyQueue.newCardsThatFit(
@@ -229,14 +241,28 @@ final class ReminderScheduler {
             ReminderPlanner.Candidate(
                 id: $0, availableAt: ordered[$0].availableAt,
                 latestAt: ordered[$0].card.state == .new ? latestNewCardStart : nil,
-                isPromisedNext: StudyQueue.isPromisedNext(ordered[$0].card)
+                isPromisedNext: StudyQueue.isPromisedNext(ordered[$0].card),
+                isLearning: [.learning, .relearning].contains(ordered[$0].card.state),
+                comesBack: StudyQueue.comesBackToday(ordered[$0].card)
             )
         }
-        return ReminderPlanner.planDay(
+        let alreadySent = isToday ? sentToday.count : 0
+        let planned = isToday ? scheduled.map(\.fireDate) : []
+        let reminders = ReminderPlanner.planDay(
             candidates: candidates, dayStart: dayStart, now: now, settings: settings,
-            alreadySent: isToday ? sentToday.count : 0,
-            planned: isToday ? scheduled.map(\.fireDate) : [], calendar: calendar
-        ).map { ($0.fireDate, $0.cardIDs.map { ordered[$0].card }) }
+            alreadySent: alreadySent, planned: planned, calendar: calendar
+        ).map { (fireDate: $0.fireDate, cards: $0.cardIDs.map { ordered[$0].card }) }
+        guard isToday else { return (reminders, []) }
+        let expected = ReminderPlanner.expectedDay(
+            candidates: candidates, dayStart: dayStart, now: now, settings: settings,
+            alreadySent: alreadySent, planned: planned, calendar: calendar
+        ).map { reminder in
+            PlannedReminder(
+                fireDate: reminder.fireDate, cardIDs: reminder.cardIDs.compactMap { ordered[$0].card.syncID },
+                returning: reminder.returning.compactMap { ordered[$0].card.syncID }
+            )
+        }
+        return (reminders, expected)
     }
 
     private func trigger(at date: Date) -> UNCalendarNotificationTrigger {
@@ -329,6 +355,11 @@ final class ReminderScheduler {
         scheduled = reminders.sorted { $0.fireDate < $1.fireDate }
         save(scheduled, Key.scheduled)
         defaults.removeObject(forKey: Key.upcomingToday)
+    }
+
+    private func setExpected(_ reminders: [PlannedReminder]) {
+        expected = reminders
+        save(expected, Key.expected)
     }
 
     private func load(_ key: String) -> [PlannedReminder] {

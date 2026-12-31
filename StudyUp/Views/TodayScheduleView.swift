@@ -46,7 +46,9 @@ struct TodayScheduleView: View {
                     }
                 } footer: {
                     if !upcoming.isEmpty {
-                        Text("The plan updates as you study: cards you review early drop out, and cards you get wrong come back later today.")
+                        Text(upcoming.contains { !($0.returning ?? []).isEmpty }
+                            ? "New cards come back a few hours later, marked “Again”. Cards you get wrong come back in the next notification."
+                            : "The plan updates as you study: cards you review early drop out, and cards you get wrong come back later today.")
                     }
                 }
             }
@@ -184,8 +186,15 @@ private struct ReminderRow: View {
             Text(title(waiting: waiting, isDone: isDone))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isDone ? Color.secondary : .primary)
-            CardTitles(cards: cards, lineLimit: isDone ? 1 : 2)
+            CardTitles(cards: cards, returning: again, lineLimit: isDone ? 1 : 2)
         }
+    }
+
+    /// Cards coming up for the second time today, whether the first is still ahead or already done.
+    private var again: Set<UUID> {
+        guard !isSent else { return [] }
+        let done = cards.filter { $0.lastReview.map(Calendar.current.isDateInToday) ?? false }
+        return Set((reminder.returning ?? []) + done.compactMap(\.syncID))
     }
 
     private func title(waiting: Int, isDone: Bool) -> String {
@@ -226,11 +235,16 @@ private struct DoneMark: View {
 
 private struct CardTitles: View {
     let cards: [Card]
+    /// Cards that come up for the second time today by then.
+    var returning: Set<UUID> = []
     let lineLimit: Int
 
     var body: some View {
         if !cards.isEmpty {
-            Text(cards.map { CardPreview.title($0) }.joined(separator: " · "))
+            Text(cards.map { card in
+                let comesBack = card.syncID.map(returning.contains) ?? false
+                return (comesBack ? "Again: " : "") + CardPreview.title(card)
+            }.joined(separator: " · "))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(lineLimit)
@@ -273,13 +287,18 @@ private struct ReminderCardsView: View {
     @AppStorage(StudySettings.desiredRetentionKey) private var desiredRetention = StudySettings.defaultDesiredRetention
 
     var body: some View {
-        let toStudy = (isSent ? unanswered(cards, sentAt: reminder.fireDate) : cards).filter { StudyQueue.canStudyEarly($0) }
+        let returning = Set(reminder.returning ?? [])
+        let toStudy = (isSent ? unanswered(cards, sentAt: reminder.fireDate) : cards)
+            .filter { StudyQueue.canStudyEarly($0) && !($0.syncID.map(returning.contains) ?? false) }
         let time = reminder.fireDate.formatted(date: .omitted, time: .shortened)
         List {
             // Above the cards, so a long list doesn't push it off the screen.
             if toStudy.isEmpty, !isSent, !cards.isEmpty {
                 Section {
-                    Text("You just studied \(cards.count == 1 ? "this" : "these"). Coming back at \(time) is what makes \(cards.count == 1 ? "it" : "them") stick.")
+                    let one = cards.count == 1
+                    Text(returning.isEmpty
+                        ? "You just studied \(one ? "this" : "these"). Coming back at \(time) is what makes \(one ? "it" : "them") stick."
+                        : "You'll see \(one ? "this" : "these") earlier today first. Coming back at \(time) is what makes \(one ? "it" : "them") stick.")
                         .foregroundStyle(.secondary)
                 }
             } else if !toStudy.isEmpty {

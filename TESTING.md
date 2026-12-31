@@ -256,7 +256,15 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 | [ ] | The morning before the app expires, a notification says "StudyUp stops opening tomorrow" with the time | |
 | [ ] | After reinstalling, that notification is gone the next time you open the app | |
 | [ ] | Leave the app alone for 6 days: from then on there's one "Your cards are waiting" a day; opening the app brings the usual ones back | |
-| [ ] | Answer the same card twice in a day: Home's "N done" goes up by one, not two | |
+
+## Phase 3.21: Today shows the whole day
+
+| ✓ | Test | Notes |
+|---|---|---|
+| [ ] | In the morning with new cards waiting: Today lists 9 or 10 notifications (10 a day, 1 card each), each new card twice, the second marked "Again" | |
+| [ ] | Home's "N cards left" is the same as the cards below "Now" on Today, and goes down by one with each Right | |
+| [ ] | Home's "N done" is the same as the cards checked off on Today | |
+| [ ] | Tap an "Again" stop: it says you'll see the card earlier first, with no Study These Now | |
 
 ## App icon
 

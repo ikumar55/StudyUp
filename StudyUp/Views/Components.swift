@@ -107,7 +107,7 @@ struct TodaySummaryRow: View {
     let cardsLeft: Int
     /// Whether any card can be studied right now (Home then has Study now under this row).
     let isReady: Bool
-    /// Cards answered today, each counted once, like the Today screen counts them.
+    /// Cards done today (`StudyQueue.doneToday`), adding up to the Today screen's stops.
     let answered: Int
     let upcoming: [PlannedReminder]
     let remindersEnabled: Bool

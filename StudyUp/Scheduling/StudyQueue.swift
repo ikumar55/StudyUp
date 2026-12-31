@@ -98,6 +98,11 @@ enum StudyQueue {
         card.state == .relearning || (card.state == .learning && card.step == 0)
     }
 
+    /// Whether answering a card Right brings it back the same day, for a check a few hours later.
+    static func comesBackToday(_ card: Card) -> Bool {
+        card.state == .new || (card.state == .learning && card.step == 0)
+    }
+
     /// New cards past what today's notifications have room for, up to the daily setting, for when you
     /// want to study more. Only for a session: notifications never add these.
     static func extraNewCards(from cards: [Card], dailyLimit: Int, context: ModelContext, now: Date = .now) -> [Card] {
@@ -167,11 +172,19 @@ enum StudyQueue {
         return (try? context.fetchCount(descriptor)) ?? 0
     }
 
-    /// How many different cards the user has answered today, in the app or from notifications.
-    static func answeredToday(context: ModelContext, now: Date = .now, calendar: Calendar = .current) -> Int {
+    /// Cards done today, as the Today screen's stops count them: once per notification, and once per
+    /// stretch of studying in the app. A card that comes back for its check counts again.
+    static func doneToday(
+        context: ModelContext, sent: [PlannedReminder] = ReminderScheduler.shared.sentSoFarToday,
+        now: Date = .now, calendar: Calendar = .current
+    ) -> Int {
         let startOfDay = calendar.startOfDay(for: now)
         let logs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= startOfDay }))) ?? []
-        return Set(logs.compactMap { $0.card.map(ObjectIdentifier.init) }).count
+        let lastReviews = Dictionary(logs.compactMap { log in log.card?.syncID.map { ($0, log.reviewedAt) } }, uniquingKeysWith: max)
+        let fromNotifications = sent.reduce(0) { count, reminder in
+            count + reminder.cardIDs.count { lastReviews[$0].map { $0 >= reminder.fireDate } ?? false }
+        }
+        return fromNotifications + StudiedSession.sessions(from: logs, sent: sent).reduce(0) { $0 + $1.cards.count }
     }
 
     static func remainingNewCards(dailyLimit: Int, context: ModelContext, now: Date = .now) -> Int {
@@ -200,19 +213,30 @@ enum StudyQueue {
         return min(remaining, max(capacity - alreadyDue.count, 0) / 2, max(startCapacity - promised, 0))
     }
 
-    /// The cards still to come today, which Home's "Today: N cards left" and the folder badges count.
-    /// Cards reach you in notifications, so these are the cards in today's remaining ones, plus those
-    /// from earlier ones you didn't answer; a card due after the last one comes in tomorrow's first.
-    /// With notifications off, every card due before midnight.
-    static func leftToday(from cards: [Card], newLimit: Int, now: Date = .now) -> Set<ObjectIdentifier> {
+    /// How many times each card still comes up today, which Home's "Today: N cards left" and the folder
+    /// badges add up. Cards reach you in notifications, so these are the cards in today's remaining ones
+    /// (a new card is in two, see `ReminderPlanner.expectedDay`), plus those from earlier ones you didn't
+    /// answer; a card due after the last one comes in tomorrow's first. With notifications off, every
+    /// card due before midnight.
+    static func leftToday(from cards: [Card], newLimit: Int, now: Date = .now) -> [ObjectIdentifier: Int] {
         let scheduler = ReminderScheduler.shared
         if ReminderSettings.load().isEnabled, scheduler.canSchedule {
-            let planned = Set(scheduler.upcomingToday.flatMap(\.cardIDs))
-            return Set(cards.filter { $0.syncID.map(planned.contains) ?? false }.map(ObjectIdentifier.init))
-                .union(missedToday(from: cards, now: now))
+            let planned = Dictionary(scheduler.upcomingToday.flatMap(\.cardIDs).map { ($0, 1) }, uniquingKeysWith: +)
+            let missed = missedToday(from: cards, now: now)
+            var left: [ObjectIdentifier: Int] = [:]
+            for card in cards {
+                let id = ObjectIdentifier(card)
+                left[id] = card.syncID.flatMap { planned[$0] } ?? (missed.contains(id) ? 1 : nil)
+            }
+            return left
         }
         let dayStart = Calendar.current.startOfDay(for: now)
-        return Set(reminderCandidates(from: cards, dayStart: dayStart, newLimit: newLimit).map { ObjectIdentifier($0.card) })
+        return Dictionary(uniqueKeysWithValues: reminderCandidates(from: cards, dayStart: dayStart, newLimit: newLimit).map { (ObjectIdentifier($0.card), 1) })
+    }
+
+    /// How many cards a folder still brings today, from `leftToday`.
+    static func count(_ left: [ObjectIdentifier: Int], in cards: [Card]) -> Int {
+        cards.reduce(0) { $0 + (left[ObjectIdentifier($1)] ?? 0) }
     }
 
     /// Today's new cards, the same number everywhere: Home, Study now, and the reminder plan.

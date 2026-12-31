@@ -30,7 +30,7 @@ struct FolderView: View {
                     StudyButtonRow(
                         isReady: isReady,
                         hasCardsLeftToday: FolderModes.shared.isActive(folder)
-                            ? folder.allCards.contains { leftToday.contains(ObjectIdentifier($0)) } : nil,
+                            ? StudyQueue.count(leftToday, in: folder.allCards) > 0 : nil,
                         readySummary: "Go through this folder's cards now",
                         hasExtraNewCards: !isReady
                             && !StudyQueue.extraNewCards(from: folder.allCards, dailyLimit: newCardsPerDay, context: context).isEmpty
@@ -51,7 +51,7 @@ struct FolderView: View {
                 Section("Folders") {
                     ForEach(folder.sortedSubfolders) { subfolder in
                         NavigationLink(value: subfolder) {
-                            FolderRow(folder: subfolder, dueCount: subfolder.allCards.count { leftToday.contains(ObjectIdentifier($0)) })
+                            FolderRow(folder: subfolder, dueCount: StudyQueue.count(leftToday, in: subfolder.allCards))
                         }
                         .contextMenu { FolderModeButtons(folder: subfolder) }
                         .swipeActions {
