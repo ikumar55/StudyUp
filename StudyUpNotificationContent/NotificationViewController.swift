@@ -3,7 +3,8 @@ import UIKit
 import UserNotifications
 import UserNotificationsUI
 
-/// Shown when a reminder is long-pressed: the question and its answer, above the Wrong/Right/Easy buttons.
+/// Shown when a reminder is long-pressed: the question above a Show Answer button, then the answer above
+/// Wrong/Right/Easy, so there's a moment to remember first, as in a study session.
 /// Reads the payload the app writes in ReminderPayload (StudyUp/Reminders/NotificationHandling.swift),
 /// so the keys and action identifiers here must match it.
 final class NotificationViewController: UIViewController, UNNotificationContentExtension {
@@ -17,8 +18,11 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
     /// Matches GradeAction in the app: Wrong, Right, Easy.
     private static let actions = [("grade.1", "Wrong"), ("grade.3", "Right"), ("grade.4", "Easy")]
 
-    private let host = UIHostingController(rootView: AnswerView(path: "", front: "", back: ""))
+    /// Handled here, never sent to the app.
+    private static let showAnswer = "show-answer"
 
+    private let host = UIHostingController(rootView: AnswerView(path: "", front: "", back: ""))
+    private var intervals: [String] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -46,21 +50,39 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
             backImages: Self.images(in: content.attachments, prefix: "answer-")
         )
 
+        intervals = info[Key.intervals] as? [String] ?? []
+        fitToContent()
+        extensionContext?.notificationActions = [UNNotificationAction(identifier: Self.showAnswer, title: "Show Answer")]
+    }
+
+    func didReceive(
+        _ response: UNNotificationResponse,
+        completionHandler completion: @escaping (UNNotificationContentExtensionResponseOption) -> Void
+    ) {
+        guard response.actionIdentifier == Self.showAnswer else { return completion(.dismissAndForwardAction) }
+        host.rootView.isRevealed = true
+        fitToContent()
+        extensionContext?.notificationActions = gradeActions
+        completion(.doNotDismiss)
+    }
+
+    /// Each button says where it sends the card next, e.g. "Right · in 4 days".
+    private var gradeActions: [UNNotificationAction] {
+        Self.actions.enumerated().map { index, action in
+            let (identifier, title) = action
+            let interval = intervals.count == Self.actions.count ? intervals[index] : ""
+            return UNNotificationAction(
+                identifier: identifier,
+                title: interval.isEmpty ? title : "\(title) · \(interval)",
+                options: identifier == "grade.1" ? [.destructive] : []
+            )
+        }
+    }
+
+    private func fitToContent() {
         let width = max(view.bounds.width, 1)
         let fitted = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
         preferredContentSize = CGSize(width: width, height: fitted.height)
-
-        // Show where each answer sends the card next, e.g. "Right · 3d".
-        if let intervals = info[Key.intervals] as? [String], intervals.count == Self.actions.count {
-            extensionContext?.notificationActions = zip(Self.actions, intervals).map { action, interval in
-                let (identifier, title) = action
-                return UNNotificationAction(
-                    identifier: identifier,
-                    title: interval.isEmpty ? title : "\(title) · \(interval)",
-                    options: identifier == "grade.1" ? [.destructive] : []
-                )
-            }
-        }
     }
 }
 
@@ -83,6 +105,7 @@ private struct AnswerView: View {
     let back: String
     var frontImages: [UIImage] = []
     var backImages: [UIImage] = []
+    var isRevealed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -93,9 +116,11 @@ private struct AnswerView: View {
             }
             side(front, style: .headline, weight: .semibold)
             images(frontImages)
-            Divider()
-            side(back, style: .body)
-            images(backImages)
+            if isRevealed {
+                Divider()
+                side(back, style: .body)
+                images(backImages)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

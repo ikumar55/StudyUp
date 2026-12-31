@@ -167,10 +167,11 @@ enum StudyQueue {
         return (try? context.fetchCount(descriptor)) ?? 0
     }
 
-    /// How many answers the user has given today, in the app or from notifications.
+    /// How many different cards the user has answered today, in the app or from notifications.
     static func answeredToday(context: ModelContext, now: Date = .now, calendar: Calendar = .current) -> Int {
         let startOfDay = calendar.startOfDay(for: now)
-        return (try? context.fetchCount(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= startOfDay }))) ?? 0
+        let logs = (try? context.fetch(FetchDescriptor<ReviewLog>(predicate: #Predicate { $0.reviewedAt >= startOfDay }))) ?? []
+        return Set(logs.compactMap { $0.card.map(ObjectIdentifier.init) }).count
     }
 
     static func remainingNewCards(dailyLimit: Int, context: ModelContext, now: Date = .now) -> Int {

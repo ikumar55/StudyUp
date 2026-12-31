@@ -33,7 +33,7 @@ Automated tests run on the simulator: `xcodebuild test … -parallel-testing-ena
 | [ ] | Settings → Send a Test Notification arrives about 5 seconds later, **with the phone locked** | |
 | [ ] | Tapping a reminder opens Quick Review starting with **that** card | |
 | [ ] | Quick Review stops after "cards per notification", and Keep Going continues | |
-| [ ] | **Long-press** a reminder: the answer appears, and the buttons say when the card comes back ("Right · in a few hours") | |
+| [ ] | **Long-press** a reminder: only the question and Show Answer; tap it and the answer appears, and the buttons say when the card comes back ("Right · in a few hours") | |
 | [ ] | Grading from the long-press **without opening the app**, then opening the app, shows the card as reviewed | |
 | [ ] | Grading from a notification while the phone is **locked** works (may ask for Face ID) | |
 | [ ] | Tap a reminder while a card editor is open **with nothing typed**: the editor closes and Quick Review opens | |
@@ -77,7 +77,7 @@ Set up first: run `web/scripts/install-service.sh` on the Mac, then open http://
 | [ ] | An image added on the phone shows in the web app after a sync | |
 | [ ] | iPhone: tap an image while studying: full screen; pinch and double-tap zoom work | |
 | [ ] | A card whose answer is only an image can be saved | |
-| [ ] | Reminder for a card with a question image: thumbnail in the banner; answer images only on long-press | |
+| [ ] | Reminder for a card with a question image: thumbnail in the banner; answer images only after long-press → Show Answer | |
 | [ ] | A card with a ```code block``` shows a monospaced box on the phone, not backticks | |
 | [ ] | Editing a card on the phone that has an image in the middle of its text (written on the Mac) doesn't move the image unless that field is changed | |
 | [ ] | Math: `$\\frac{1}{\\sqrt{d_k}}$` inline and a `$$…$$` line render properly in the web app, the study view, and the long-press notification | |
@@ -248,6 +248,15 @@ With the default hours (9 AM – 9 PM, up to 8 a day) the last notification is a
 | [ ] | Answer a card Wrong: it's in the next notification, ahead of any new cards | |
 | [ ] | With 1 card per notification, 10 a day: a full day uses 9 or 10 notifications and starts 2 to 4 new cards | |
 | [ ] | Nothing ready but new cards left: Home and the folder show Learn new cards. It gives 5, and Keep Going gives more | |
+
+## Phase 3.20: Quiet days, expiry and matching counts
+
+| ✓ | Test | Notes |
+|---|---|---|
+| [ ] | The morning before the app expires, a notification says "StudyUp stops opening tomorrow" with the time | |
+| [ ] | After reinstalling, that notification is gone the next time you open the app | |
+| [ ] | Leave the app alone for 6 days: from then on there's one "Your cards are waiting" a day; opening the app brings the usual ones back | |
+| [ ] | Answer the same card twice in a day: Home's "N done" goes up by one, not two | |
 
 ## App icon
 

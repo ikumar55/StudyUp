@@ -54,9 +54,14 @@ final class ReminderScheduler {
     }
 
     private let center = UNUserNotificationCenter.current()
-    /// iOS keeps at most 64 pending notifications per app; leave room for a test reminder.
-    private static let pendingBudget = 60
-    private static let maxDaysAhead = 7
+    /// iOS keeps at most 64 pending notifications per app; leave room for a test reminder and the
+    /// expiry warning.
+    private static let pendingBudget = 62
+    /// How many of those are kept for the one-a-day notices after the normal days.
+    private static let waitingReserve = 10
+    private static let maxDaysAhead = 36
+    /// Starts with the planned prefix, so a new plan replaces notices too.
+    private static let noticeIdentifierPrefix = "reminder-notice-"
     private static let plannedIdentifierPrefix = "reminder-"
     private var pendingUpdate: Task<Void, Never>?
     private var delayedUpdate: Task<Void, Never>?
@@ -82,7 +87,7 @@ final class ReminderScheduler {
         // Before planning, so today's plan knows how many reminders have gone out.
         recordSentReminders(now: now)
         let settings = ReminderSettings.load()
-        let planned = settings.isEnabled ? plan(context: context, settings: settings, now: now) : []
+        let planned = settings.isEnabled ? plan(context: context, settings: settings, now: now) : Plan()
         let previous = pendingUpdate
         let update = Task {
             await previous?.value
@@ -98,10 +103,10 @@ final class ReminderScheduler {
                 setScheduled([])
                 return
             }
-            for (request, _) in planned {
+            for request in planned.requests {
                 try? await center.add(request)
             }
-            setScheduled(planned.map(\.reminder))
+            setScheduled(planned.reminders)
         }
         pendingUpdate = update
         return update
@@ -137,68 +142,114 @@ final class ReminderScheduler {
 
     // MARK: - Planning
 
-    private func plan(context: ModelContext, settings: ReminderSettings, now: Date) -> [(request: UNNotificationRequest, reminder: PlannedReminder)] {
+    private struct Plan {
+        var requests: [UNNotificationRequest] = []
+        var reminders: [PlannedReminder] = []
+    }
+
+    /// Normal days first, then one notification a day (`Notice.waiting`) for as long as there's room.
+    private func plan(context: ModelContext, settings: ReminderSettings, now: Date) -> Plan {
         let cards = StudyQueue.comingUp(context: context)
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         let newCardsPerDay = StudySettings.newCardsPerDay()
         let fsrs = currentFSRS()
-        // As many days as fit in the pending-notification budget: 7 days at 8 a day, 3 at 20.
-        let dayCount = min(Self.maxDaysAhead, max(2, Self.pendingBudget / max(settings.maxPerDay, 1)))
-        let days = (0..<dayCount).map { offset in
+        let expiry = AppExpiry.date
+        var plan = Plan()
+
+        for offset in 0..<Self.maxDaysAhead where plan.requests.count < Self.pendingBudget {
             let dayStart = calendar.date(byAdding: .day, value: offset, to: today)!
-            let isToday = offset == 0
-            // Only as many new cards as the day's reminders have room for; the rest wait.
-            let fit = StudyQueue.newCardsThatFit(
-                remaining: isToday ? StudyQueue.remainingNewCards(dailyLimit: newCardsPerDay, context: context, now: now) : newCardsPerDay,
-                cards: cards, dayStart: dayStart, now: now, settings: settings,
-                alreadySent: isToday ? sentToday.count : 0, calendar: calendar
-            )
-            guard isToday else { return (dayStart, fit) }
+            guard let firstSlot = ReminderPlanner.slots(dayStart: dayStart, settings: settings, calendar: calendar).first else { break }
+            let isExpired = expiry.map { $0 <= firstSlot } ?? false
+
+            guard offset < Notice.normalDays, !isExpired else {
+                let hasCards = !StudyQueue.reminderCandidates(from: cards, dayStart: dayStart, newLimit: newCardsPerDay, calendar: calendar).isEmpty
+                if hasCards, firstSlot > now { plan.requests.append(request(for: .waiting(at: firstSlot, isExpired: isExpired))) }
+                continue
+            }
+
+            // Today and tomorrow get all they need. The days after share what's left of the budget, which
+            // only matters at 9 or more a day: they're planned again as soon as anything is answered.
+            let left = Self.pendingBudget - Self.waitingReserve - plan.reminders.count
+            let room = offset < 2 ? left : left / (Notice.normalDays - offset)
+            var day = planDay(dayStart, isToday: offset == 0, cards: cards, newCardsPerDay: newCardsPerDay, settings: settings, context: context, now: now)
+            if day.count > room {
+                var fewer = settings
+                fewer.maxPerDay = room
+                day = planDay(dayStart, isToday: offset == 0, cards: cards, newCardsPerDay: newCardsPerDay, settings: fewer, context: context, now: now)
+            }
+            // The answer buttons don't work once the install has run out.
+            for (fireDate, cards) in day where expiry.map({ fireDate < $0 }) ?? true {
+                let cardIDs = cards.compactMap(\.syncID)
+                // Unique per fire time, so a new plan never replaces a reminder already showing.
+                plan.requests.append(UNNotificationRequest(
+                    identifier: "\(Self.plannedIdentifierPrefix)\(Int(fireDate.timeIntervalSince1970))",
+                    content: content(for: cards[0], cardIDs: cardIDs, at: fireDate, fsrs: fsrs), trigger: trigger(at: fireDate)
+                ))
+                plan.reminders.append(PlannedReminder(fireDate: fireDate, cardIDs: cardIDs))
+            }
+        }
+        // On top of the budget, which leaves room for it.
+        if let expiry, let warning = Notice.expiry(at: expiry, now: now, settings: settings) {
+            plan.requests.append(request(for: warning))
+        }
+        return plan
+    }
+
+    /// One day's reminders and the cards in each.
+    private func planDay(
+        _ dayStart: Date, isToday: Bool, cards: [Card], newCardsPerDay: Int, settings: ReminderSettings,
+        context: ModelContext, now: Date
+    ) -> [(fireDate: Date, cards: [Card])] {
+        let calendar = Calendar.current
+        // Only as many new cards as the day's reminders have room for; the rest wait.
+        var newLimit = StudyQueue.newCardsThatFit(
+            remaining: isToday ? StudyQueue.remainingNewCards(dailyLimit: newCardsPerDay, context: context, now: now) : newCardsPerDay,
+            cards: cards, dayStart: dayStart, now: now, settings: settings,
+            alreadySent: isToday ? sentToday.count : 0, calendar: calendar
+        )
+        if isToday {
             // Today's number stays as first decided, so answering a card doesn't bring in another.
             let started = StudyQueue.newCardsStudiedToday(context: context, now: now)
             let decided = NewCardDay.current(
                 newCardDay, dayStart: dayStart,
                 basis: NewCardDay.basis(settings: settings, dailyLimit: newCardsPerDay, cardCount: cards.count),
-                started: started, fit: fit
+                started: started, fit: newLimit
             )
             if decided != newCardDay {
                 newCardDay = decided
                 defaults.set(try? JSONEncoder().encode(decided), forKey: Key.newCardDay)
             }
-            return (dayStart, decided.limit(fit: fit, started: started))
+            newLimit = decided.limit(fit: newLimit, started: started)
         }
 
-        var planned: [(request: UNNotificationRequest, reminder: PlannedReminder)] = []
-        for (dayStart, newLimit) in days {
-            let ordered = StudyQueue.reminderCandidates(from: cards, dayStart: dayStart, newLimit: newLimit, calendar: calendar)
-            let latestNewCardStart = ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: settings, calendar: calendar)
-            let candidates = ordered.indices.map {
-                ReminderPlanner.Candidate(
-                    id: $0, availableAt: ordered[$0].availableAt,
-                    latestAt: ordered[$0].card.state == .new ? latestNewCardStart : nil,
-                    isPromisedNext: StudyQueue.isPromisedNext(ordered[$0].card)
-                )
-            }
-            let reminders = ReminderPlanner.planDay(
-                candidates: candidates, dayStart: dayStart, now: now, settings: settings,
-                alreadySent: dayStart == today ? sentToday.count : 0,
-                planned: dayStart == today ? scheduled.map(\.fireDate) : [], calendar: calendar
+        let ordered = StudyQueue.reminderCandidates(from: cards, dayStart: dayStart, newLimit: newLimit, calendar: calendar)
+        let latestNewCardStart = ReminderPlanner.latestNewCardStart(dayStart: dayStart, settings: settings, calendar: calendar)
+        let candidates = ordered.indices.map {
+            ReminderPlanner.Candidate(
+                id: $0, availableAt: ordered[$0].availableAt,
+                latestAt: ordered[$0].card.state == .new ? latestNewCardStart : nil,
+                isPromisedNext: StudyQueue.isPromisedNext(ordered[$0].card)
             )
-            for reminder in reminders {
-                let cards = reminder.cardIDs.map { ordered[$0].card }
-                let cardIDs = cards.compactMap(\.syncID)
-                let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: reminder.fireDate)
-                // Unique per fire time, so a new plan never replaces a reminder already showing.
-                let request = UNNotificationRequest(
-                    identifier: "\(Self.plannedIdentifierPrefix)\(Int(reminder.fireDate.timeIntervalSince1970))",
-                    content: content(for: cards[0], cardIDs: cardIDs, at: reminder.fireDate, fsrs: fsrs),
-                    trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-                )
-                planned.append((request, PlannedReminder(fireDate: reminder.fireDate, cardIDs: cardIDs)))
-            }
         }
-        return planned
+        return ReminderPlanner.planDay(
+            candidates: candidates, dayStart: dayStart, now: now, settings: settings,
+            alreadySent: isToday ? sentToday.count : 0,
+            planned: isToday ? scheduled.map(\.fireDate) : [], calendar: calendar
+        ).map { ($0.fireDate, $0.cardIDs.map { ordered[$0].card }) }
+    }
+
+    private func trigger(at date: Date) -> UNCalendarNotificationTrigger {
+        let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+    }
+
+    private func request(for notice: Notice) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.sound = .default
+        return UNNotificationRequest(identifier: Self.noticeIdentifierPrefix + notice.id, content: content, trigger: trigger(at: notice.fireDate))
     }
 
     /// - Parameter cardIDs: Every card the reminder covers; the first is the one it shows.
@@ -226,7 +277,7 @@ final class ReminderScheduler {
     }
 
     /// The card's first few images, for the banner and the long-press view. Question images show as
-    /// the banner's thumbnail; answer images stay hidden until the reminder is expanded.
+    /// the banner's thumbnail; answer images stay hidden until Show Answer in the expanded reminder.
     private func attachments(for card: Card) -> [UNNotificationAttachment] {
         let question = ImageStore.references(in: card.front).map { (id: $0, isAnswer: false) }
         let answer = ImageStore.references(in: card.back).map { (id: $0, isAnswer: true) }
@@ -292,10 +343,14 @@ final class ReminderScheduler {
         StudySettings.fsrs(desiredRetention: StudySettings.desiredRetention())
     }
 
-    /// Clears reminders still in Notification Center whose card was deleted or reviewed since.
+    /// Clears reminders still in Notification Center whose card was deleted or reviewed since, and
+    /// notices that no longer apply now that the app is running.
     private func removeStaleDeliveredReminders(context: ModelContext) async {
         let delivered = await center.deliveredNotifications()
+        let currentWarning = AppExpiry.date.map { "\(Self.noticeIdentifierPrefix)expiry-\(Int($0.timeIntervalSince1970))" }
         let stale = delivered.compactMap { notification -> String? in
+            let identifier = notification.request.identifier
+            if identifier.hasPrefix(Self.noticeIdentifierPrefix) { return identifier == currentWarning ? nil : identifier }
             guard let target = ReminderPayload.target(from: notification.request.content.userInfo) else { return nil }
             let cardID = target.cardID
             let card = try? context.fetch(FetchDescriptor<Card>(predicate: #Predicate { $0.persistentModelID == cardID })).first

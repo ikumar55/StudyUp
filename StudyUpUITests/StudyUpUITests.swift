@@ -102,8 +102,14 @@ final class StudyUpUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS[c] 'process and a thread'")).firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 15))
         banner.press(forDuration: 1.0)
-        // The content extension labels each button with where it sends the card next.
+        // The question comes first, with no answer or grade buttons yet.
         let right = springboard.buttons["Right · in a few hours"]
+        let showAnswer = springboard.buttons["Show Answer"]
+        XCTAssertTrue(showAnswer.waitForExistence(timeout: 5))
+        XCTAssertFalse(right.exists)
+        attachScreenshot("09-expanded-reminder-question", springboard)
+        showAnswer.tap()
+        // The content extension labels each button with where it sends the card next.
         XCTAssertTrue(right.waitForExistence(timeout: 5))
         attachScreenshot("10-expanded-reminder", springboard)
         right.tap()

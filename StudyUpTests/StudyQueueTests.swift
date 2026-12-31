@@ -96,6 +96,16 @@ struct StudyQueueTests {
         #expect(StudyQueue.remainingNewCards(dailyLimit: 10, context: context, now: now) == 9)
     }
 
+    /// Home's "N done" matches the Today screen, which lists each card once.
+    @Test func doneTodayCountsEachCardOnce() {
+        let card = makeCard("answered twice")
+        let other = makeCard("answered once")
+        card.record(.again, fsrs: FSRS(), context: context, now: now)
+        card.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(1200))
+        other.record(.good, fsrs: FSRS(), context: context, now: now.addingTimeInterval(1200))
+        #expect(StudyQueue.answeredToday(context: context, now: now.addingTimeInterval(1300)) == 2)
+    }
+
     // MARK: New cards that fit in reminders
 
     /// `now` is midnight in Los Angeles; reminders 9:00–21:00, up to 8 a day, 1 card each.

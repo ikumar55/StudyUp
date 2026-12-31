@@ -218,6 +218,12 @@ From real use on the iPhone (10 a day, 1 card each, 26 cards, only 3 came up), r
 - [x] **Learn new cards:** when nothing is due, Study now becomes "Learn new cards · Start a few more today" (5 at a time, up to New cards per day). Their checks can spill into tomorrow morning
 - [x] "Done for now" shows the right next notification immediately, instead of the old time for a few seconds
 
+### Phase 3.20: Quiet days, expiry and matching counts (2026-12-30)
+- [x] **A warning before the app expires:** "StudyUp stops opening tomorrow", the morning of the day before (`Notice.expiry`). The date comes from the signing profile inside the app (`AppExpiry`). Normal notifications stop once it has expired, since their answer buttons can't work then
+- [x] **Once a day after 6 quiet days:** if the app isn't opened and nothing is answered for 6 days, one notification a day says "Your cards are waiting", for about a month, instead of silence. Opening the app or answering brings the usual ones back. After the app expires it says to reinstall
+- [x] **Hold a notification: question first, then Show Answer.** The answer and Wrong/Right/Easy used to appear at once, before you could try to remember. The button is handled inside the content extension, which then swaps in the grade buttons
+- [x] **Home's "N done" counts each card once**, like the Today screen. It counted every answer ("8 done" over "5 cards done")
+
 ### Phase 4: Nice to have
 - [x] App icon (2026-10-26): two stacked cards with a rising line, matching the web editor's favicon; light, dark and tinted versions. Drawn by `scripts/make-app-icon.swift`
 - [ ] Home-screen widget showing the next due card
@@ -240,8 +246,8 @@ Ideas from the 2026-10-26 research (code review of both apps, plus spaced-repeti
 
 **Reminders**
 - **Mix topics within a reminder** (S). When several cards are equally due, pick from different folders; interleaving helps tell related ideas apart.
-- **Ease off when reminders are ignored** (S–M). If the last few got no answer and no app open, space the next ones further apart; back to normal after any answer. No guilt messages.
-- **"Show Answer" button on the notification** (S–M). Sends the answer as a follow-up notification with the grade buttons, so it works on an Apple Watch and without a long-press.
+- ~~Ease off when reminders are ignored~~: built 2026-12-30 (Phase 3.20) as one a day after 6 quiet days.
+- ~~"Show Answer" button on the notification~~: built 2026-12-30 (Phase 3.20) inside the long-press view, which iOS requires for any button. An Apple Watch still gets Wrong/Right/Easy without the answer.
 - **Reminder hours past midnight, and a 4 AM day boundary** (M). "Until 1:00 AM" currently turns reminders off entirely, and a 00:30 session counts toward the next day.
 
 **iPhone app**
@@ -290,7 +296,7 @@ Considered and skipped: streaks (pressure), typing the answer (too slow on a loc
 
 ## Notification design notes
 
-- iOS keeps at most **64 pending local notifications** per app, and apps can't run code in the background on demand. So reminders are **planned ahead** (up to 7 days, within a 60-notification budget) and replanned whenever the app runs, including when a card is graded from a notification.
+- iOS keeps at most **64 pending local notifications** per app, and apps can't run code in the background on demand. So reminders are **planned ahead** (6 normal days, then one "Your cards are waiting" a day, within a 62-notification budget) and replanned whenever the app runs, including when a card is graded from a notification.
 - Each day has fixed reminder times: "up to N a day" slots, each in the middle of its share of the active hours (9–21 with 8 a day: 9:45, 11:15, … 20:15). A plan uses only as many as the due cards need (due cards ÷ cards per reminder), the first in the first slot still ahead and the rest spread after it, and reminders already sent today count toward N. So replanning never adds extra ones, and it keeps the times already planned for today, so opening the app never pushes the next one later.
 - A card that isn't ready at its slot (e.g. a 3-hour check) goes in the first slot after it's ready.
 - Active hours are clock times on each day (not minutes after midnight), so they hold when the clocks change.
@@ -321,4 +327,4 @@ xcodebuild test -project StudyUp.xcodeproj -scheme StudyUp \
 
 Device testing: `TESTING.md` is the running checklist of what to verify on the iPhone. Add an item there for every new feature.
 
-To run on the iPhone: open `StudyUp.xcodeproj`, pick the iPhone as the run destination, and press ⌘R. Repeat at least every 7 days, because of free provisioning.
+To run on the iPhone: open `StudyUp.xcodeproj`, pick the iPhone as the run destination, and press ⌘R. Repeat at least every 7 days, because of free provisioning. Xcode reuses a signing profile until it expires, so to restart the 7 days early, first move StudyUp's two profiles out of `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`.
